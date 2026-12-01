@@ -752,7 +752,7 @@ if (u.protocol !== 'https:' && (
   if (denied) return denied;
 }
 const boxClientResult=await boxClientRequest(req,env);if(boxClientResult)return boxClientResult;
-if(isJuanitoExpiryPath(u))return juanitoExpiryPortal(req,env,portalConfig);
+if(isJuanitoExpiryPath(u))return juanitoExpiryPortal(req,env,portalConfig,resellerPortalRequest);
 if(matchesOwnerPortal(req))return ownerPortalRequest(req,env,ctx);if(matchesResellerPortal(req))return resellerPortalRequest(req,env);
 if(req.method==='POST'&&req.headers.get('Cookie')?.includes('__Host-smn_')&&!canUseCookie(req,env))return json({error:'origin_not_allowed'},403);
 if(req.headers.get('Origin')&&!allowedOrigins(env).has(req.headers.get('Origin'))&&req.method==='POST')return json({error:'origin_not_allowed'},403);

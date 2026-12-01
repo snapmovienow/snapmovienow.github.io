@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import * as runtime from 'miniflare';
+import {createResellerPortal} from '../src/reseller-portal.mjs';
+import {juanitoExpiryPortal} from '../src/juanito-expiry-portal.mjs';
 
 const source = await readFile(new URL('../src/juanito-expiry-portal.mjs', import.meta.url), 'utf8');
 const host = 'https://juanito.resellers.snaptvnow.com';
+const shared = 'https://resellers.snaptvnow.com';
 const siteOrigin = 'https://snaptvnow-resellers.juancanta89.chatgpt.site';
 const fixture = {
   accountId: 'be5f1fc0-d772-4683-9c6f-2bcdee5a4e70',
@@ -59,7 +62,7 @@ try {
   assert.match(html, /href="\/"/);
   assert.equal(outgoingCount, 0);
 
-  for (const origin of ['https://resellers.snaptvnow.com', 'https://otro.resellers.snaptvnow.com', 'http://juanito.resellers.snaptvnow.com']) {
+  for (const origin of ['https://otro.resellers.snaptvnow.com', 'https://resellers.snaptvnow.com:8443', 'http://resellers.snaptvnow.com', 'http://juanito.resellers.snaptvnow.com']) {
     for (const path of ['/avisos', '/assets/juanito-expiry.js']) {
       assert.equal((await mf.dispatchFetch(origin + path)).status, 404);
     }
@@ -87,7 +90,9 @@ try {
   const anonymous = await mf.dispatchFetch(host + '/renewal/editor');
   assert.equal(anonymous.status, 401);
   assert.equal(await anonymous.text(), '{}');
-  for (const url of ['https://resellers.snaptvnow.com/renewal/editor', host + '/renewal/editor-extra']) {
+  const sharedEditor = await mf.dispatchFetch(shared + '/renewal/editor', {headers:{Cookie:'session=fixture'}});
+  assert.match(await sharedEditor.text(), /href="\/avisos"/);
+  for (const url of ['https://otro.resellers.snaptvnow.com/renewal/editor', host + '/renewal/editor-extra']) {
     const response = await mf.dispatchFetch(url, {headers:{Cookie:'session=fixture'}});
     assert.doesNotMatch(await response.text(), /href="\/avisos"/);
   }
@@ -95,3 +100,52 @@ try {
 } finally {
   await mf.dispose();
 }
+
+// Exercise the actual shared gateway's cookie selection and its backend protocol.
+const juanitoToken = 'a'.repeat(64), otherToken = 'b'.repeat(64);
+const config = {...fixture, gatewaySecret: 'e'.repeat(64)};
+let backendReads = 0, mode = 'normal';
+const gateway = createResellerPortal({
+  getConfig: async () => config,
+  fetcher: async (input, init) => {
+    backendReads++;
+    assert.equal(input, siteOrigin + '/api/portal');
+    const body = JSON.parse(init.body);
+    assert.equal(body.mode, 'unified');
+    assert.equal(body.action, 'read');
+    assert.deepEqual(body.query, {view: 'expiry-notices', slug: 'juanito'});
+    if (body.token === otherToken) return Response.json({error: 'expiry_scope'}, {status: 403});
+    assert.equal(body.token, juanitoToken);
+    if (mode === 'outage') return Response.json({error: 'service_unavailable'}, {status: 503});
+    return Response.json({
+      accountId: mode === 'wrong-account' ? 'other' : config.accountId,
+      actorId: mode === 'wrong-actor' ? 'other' : config.accountId,
+      rows: [{username: 'private-fixture-line'}]
+    });
+  }
+});
+const withCookie = (value, name = '__Host-SNAP_Resellers') => ({Cookie: name + '=' + value});
+function requestInbox(headers = {}, suffix = '/avisos') {
+  return juanitoExpiryPortal(new Request(shared + suffix, {headers}), {}, async () => config, gateway,
+    async () => new Response('public code', {headers: {'Content-Type': 'text/javascript'}}));
+}
+assert.equal((await requestInbox()).status, 401);
+assert.equal((await requestInbox(withCookie(juanitoToken, '__Host-SNAP_Reseller'))).status, 401);
+assert.equal(backendReads, 0);
+assert.equal((await requestInbox(withCookie(otherToken))).status, 403);
+for (mode of ['wrong-actor', 'wrong-account']) assert.equal((await requestInbox(withCookie(juanitoToken))).status, 403);
+mode = 'outage';
+assert.equal((await requestInbox(withCookie(juanitoToken))).status, 503);
+mode = 'normal';
+const authorized = await requestInbox(withCookie(juanitoToken));
+assert.equal(authorized.status, 200);
+assert.equal(authorized.headers.get('location'), null);
+const sharedHtml = await authorized.text();
+assert.match(sharedHtml, /data-portal-mode="unified"/);
+assert.match(sharedHtml, /id="juanito-expiry-root"/);
+assert.doesNotMatch(sharedHtml, /private-fixture-line|a{64}|juanito\.resellers\.snaptvnow\.com/);
+const readsBeforeAsset = backendReads;
+const sharedAsset = await requestInbox({}, '/assets/juanito-expiry.js');
+assert.equal(await sharedAsset.text(), 'public code');
+assert.equal(backendReads, readsBeforeAsset);
+console.log('PASS: shared gateway keeps the existing Juanito cookie, denies anonymous and foreign actors, and serves same-origin assets.');

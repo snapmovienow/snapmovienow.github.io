@@ -1,10 +1,9 @@
-// A fixed-host page. Customer names and reminder state come from the authenticated panel API.
+// The same-origin inbox uses the current reseller session. Customer data stays in the panel API.
 export function isJuanitoExpiryPath(url) {
-  return url.hostname === 'juanito.resellers.snaptvnow.com' &&
-    url.protocol === 'https:' && (url.pathname === '/avisos' || url.pathname === '/assets/juanito-expiry.js');
+  return ['https://juanito.resellers.snaptvnow.com', 'https://resellers.snaptvnow.com'].includes(url.origin) && (url.pathname === '/avisos' || url.pathname === '/assets/juanito-expiry.js');
 }
 
-export async function juanitoExpiryPortal(req, env, getConfig, fetcher = fetch) {
+export async function juanitoExpiryPortal(req, env, getConfig, panelRequest, fetcher = fetch) {
   const headers = {
     'Cache-Control': 'private, no-store',
     'X-Content-Type-Options': 'nosniff',
@@ -15,13 +14,31 @@ export async function juanitoExpiryPortal(req, env, getConfig, fetcher = fetch) 
   const url = new URL(req.url);
   if (!isJuanitoExpiryPath(url)) return new Response(null, {status: 404, headers});
   if (req.method !== 'GET') return new Response(null, {status: 405, headers: {...headers, Allow: 'GET'}});
+  const account = 'be5f1fc0-d772-4683-9c6f-2bcdee5a4e70';
   if (url.pathname === '/avisos') {
-    const html = '<!doctype html><html lang="es" data-portal-mode="fixed" data-portal-base=""><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Avisos de vencimiento · Juanito · SNAPTVNOW</title><link rel="stylesheet" href="/assets/panel.css"></head><body><main class="content"><a class="text-button" href="/">Volver al panel de Juanito</a><div class="page-head"><div><h1>Avisos de vencimiento</h1><p>Clientes de Juanito con 36 horas o menos de servicio.</p></div></div><div id="juanito-expiry-root"><p role="status">Cargando avisos…</p></div><script src="/assets/juanito-expiry.js" defer></script></main></body></html>';
+    const unified = url.hostname === 'resellers.snaptvnow.com';
+    if (unified) {
+      const probe = new Request(url.origin + '/api/panel?view=expiry-notices&slug=juanito', {
+        headers: {Cookie: req.headers.get('Cookie') || ''}, signal: req.signal
+      });
+      try {
+        const response = await panelRequest(probe, env);
+        if (!response.ok) {
+          await response.body?.cancel();
+          if (response.status === 401) return new Response('Inicia sesión en el panel de resellers para abrir tus vencimientos.', {status: 401, headers});
+          return new Response(null, {status: [403, 429].includes(response.status) ? response.status : 503, headers});
+        }
+        const scope = await response.json();
+        if (scope.actorId !== account || scope.accountId !== account) return new Response(null, {status: 403, headers});
+      } catch {
+        return new Response(null, {status: 503, headers});
+      }
+    }
+    const html = '<!doctype html><html lang="es" data-portal-mode="' + (unified ? 'unified' : 'fixed') + '" data-portal-base=""><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Vencimiento por usuario · Juanito · SNAPTVNOW</title><link rel="stylesheet" href="/assets/panel.css"></head><body><main class="content"><a class="text-button" href="/">Volver al panel de Juanito</a><div class="page-head"><div><h1>Vencimiento por usuario</h1><p>Clientes de Juanito con 36 horas o menos de servicio.</p></div></div><div id="juanito-expiry-root"><p role="status">Cargando avisos…</p></div><script src="/assets/juanito-expiry.js" defer></script></main></body></html>';
     return new Response(html, {headers: {...headers, 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"}});
   }
   // The requested URL, headers and cookies are never forwarded to the private Site.
   const origin = 'https://snaptvnow-resellers.juancanta89.chatgpt.site';
-  const account = 'be5f1fc0-d772-4683-9c6f-2bcdee5a4e70';
   try {
     const cfg = await getConfig(env);
     if (cfg?.sourceOrigin !== origin || cfg?.accountId !== account || typeof cfg.siteToken !== 'string' || !cfg.siteToken) {
@@ -41,10 +58,12 @@ export async function juanitoExpiryPortal(req, env, getConfig, fetcher = fetch) 
   }
 }
 
-// The renewal editor is already protected by the fixed-account session and its existing menu.
+// The renewal editor verifies Juanito's actor before returning its form.
 export function linkJuanitoExpiryEditor(req, response) {
-  if (!req.url.startsWith('https://juanito.resellers.snaptvnow.com/renewal/editor') ||
-      new URL(req.url).pathname !== '/renewal/editor' || req.method !== 'GET' || response.status !== 200 ||
+  if (req.method !== 'GET' || response.status !== 200 || !req.url.includes('/renewal/editor')) return response;
+  const url = new URL(req.url);
+  if (!['https://juanito.resellers.snaptvnow.com', 'https://resellers.snaptvnow.com'].includes(url.origin) ||
+      url.pathname !== '/renewal/editor' ||
       !/^text\/html(?:\s*;|$)/i.test(response.headers.get('content-type') || '')) return response;
   const link = '<p><a class="button secondary" href="/avisos">Ver avisos de clientes · 36 h</a></p>';
   return new HTMLRewriter().on('form#renewal-form', {element(form) { form.before(link, {html: true}); }}).transform(response);
