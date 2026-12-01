@@ -37,6 +37,7 @@ import {publicHealthSnapshot} from './public-health.mjs';
 import {playbackQualityContext} from './native-playback-quality.mjs';
 import {requestConnectionClient} from './connection-monitor.mjs';
 import {createResellerPortal,matchesResellerPortal,PORTAL_ACCOUNT} from './reseller-portal.mjs';
+import {isJuanitoExpiryPath, juanitoExpiryPortal, linkJuanitoExpiryEditor} from './juanito-expiry-portal.mjs';
 import {createResellerBridge} from './reseller-bridge.mjs';
 import {probeResellerMedia} from './reseller-media-probe.mjs';
 import {accountProfile,profileRoute} from './profiles.mjs';
@@ -751,6 +752,7 @@ if (u.protocol !== 'https:' && (
   if (denied) return denied;
 }
 const boxClientResult=await boxClientRequest(req,env);if(boxClientResult)return boxClientResult;
+if(isJuanitoExpiryPath(u))return juanitoExpiryPortal(req,env,portalConfig);
 if(matchesOwnerPortal(req))return ownerPortalRequest(req,env,ctx);if(matchesResellerPortal(req))return resellerPortalRequest(req,env);
 if(req.method==='POST'&&req.headers.get('Cookie')?.includes('__Host-smn_')&&!canUseCookie(req,env))return json({error:'origin_not_allowed'},403);
 if(req.headers.get('Origin')&&!allowedOrigins(env).has(req.headers.get('Origin'))&&req.method==='POST')return json({error:'origin_not_allowed'},403);
@@ -904,7 +906,7 @@ export default {scheduled(event,env,ctx){
  ctx.waitUntil(directory(env,'/backup-automatic').then(async response=>{const result=await response.json();if(result.error)console.error({event:'backup_failed',reason:result.error});if(result.recovery?.error)console.error({event:'backup_drill_failed',reason:result.recovery.error})}).catch(()=>console.error({event:'backup_failed',reason:'backup_service_unavailable'})).finally(async()=>{const response=await monitorCall(env,'/tick');await response.body?.cancel()}));
 },async fetch(req, env, ctx) {
  if(matchesStaticAdminURL(new URL(req.url)))return staticAdminResponse(req);
- ownedMediaBootstrap(env,ctx);localAuditBootstrap(env,ctx);await markServiceVerification(req);const response=await traceRequest(req, trace => handleRequest(req, env, ctx,trace), {allowedOrigin: SITE,fastMediaFailureBudget:env.ENVIRONMENT==='production'&&env.FAST_MEDIA_FAILURE_LOGS_ENABLED==='true'?fastMediaFailureBudget:undefined,onTiming:timing=>{if(!isSignedStreamPath(new URL(req.url).pathname)&&ctx?.waitUntil&&env.PLAYBACK_SESSIONS)queuePlaybackTiming(env.PLAYBACK_SESSIONS,ctx,timing)}});return browserResponse(response,req,env);}};
+ ownedMediaBootstrap(env,ctx);localAuditBootstrap(env,ctx);await markServiceVerification(req);const response=await traceRequest(req, trace => handleRequest(req, env, ctx,trace), {allowedOrigin: SITE,fastMediaFailureBudget:env.ENVIRONMENT==='production'&&env.FAST_MEDIA_FAILURE_LOGS_ENABLED==='true'?fastMediaFailureBudget:undefined,onTiming:timing=>{if(!isSignedStreamPath(new URL(req.url).pathname)&&ctx?.waitUntil&&env.PLAYBACK_SESSIONS)queuePlaybackTiming(env.PLAYBACK_SESSIONS,ctx,timing)}});return browserResponse(linkJuanitoExpiryEditor(req,response),req,env);}};
 
 
 
