@@ -60,6 +60,10 @@ export function createResellerPortal({getConfig,fetcher=fetch,boxpanel,catalog})
   else if(!session)return json({error:'portal_session',message:'Inicia sesión en tu panel.'},401);
   else if(req.method==='GET'){const allowed=new Set(['lineId','requestId','view','q','filter','page','pageSize','version','sort','direction','paid','lineType','slug','mode','stream','connectionLine','player','connectionSort','connectionDirection','connectionAccount','usageChannel','usageFolder','usageUser','logAccount','logKind','logFrom','logTo']);if(u.search.length>4000||[...u.searchParams.keys()].some(k=>!allowed.has(k)))return json({error:'portal_query'},400);body={action:'read',token:session,query:Object.fromEntries(u.searchParams)};}
   else body={action:'write',token:session,input:await readPortalInput(req)};
+  if(body.action==='write' && typeof body.input.action==='string' && body.input.action.startsWith('expiry.push.')){
+   if(!['https://juanito.resellers.snaptvnow.com','https://resellers.snaptvnow.com'].includes(u.origin))return json({error:'expiry_push_origin'},403);
+   body.input.origin=u.origin;
+  }
   diagnostic.action(body);diagnostic.phase('fetch');
   readDeadline=portalReadDeadline(req,path,body.action);readDeadline.signal.throwIfAborted();
   const response=await fetcher(PORTAL_SOURCE+'/api/portal',{method:'POST',redirect:'manual',headers:{'Content-Type':'application/json','OAI-Sites-Authorization':'Bearer '+cfg.siteToken,'X-SNAP-Portal-Gateway-Token':cfg.gatewaySecret},body:JSON.stringify({...body,accountId:PORTAL_ACCOUNT,...(unified?{mode:'unified'}:{})}),signal:readDeadline.signal});

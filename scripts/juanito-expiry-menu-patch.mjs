@@ -31,7 +31,10 @@ export const expiryMenuReplacements = [
     button.addEventListener("click", () => location.assign("/avisos"));
     inbox.append(button);
    }
-   if (entry.nextElementSibling !== inbox) entry.after(inbox);`,
+   if (entry.nextElementSibling !== inbox) entry.after(inbox);
+   if (location.pathname === "/" && location.search === "?abrir=avisos") {
+    location.replace("/avisos?pendientes=1");
+   }`,
   },
   {
     find: '  window.addEventListener("online",schedule);document.addEventListener("visibilitychange",schedule);schedule();return;',
