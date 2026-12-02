@@ -130,7 +130,15 @@ export function createComedySeriesXtream({read,prepare,media},env,ctx){
    if(!auth.user.permissions.series)return Response.json({error:'content_disabled'},{status:403});
    const entry=await selectedEpisode(record,auth);
    if(!entry)return Response.json({error:'title_not_allowed'},{status:404});
-   if(record.ext!==(entry.episode.metadata.container_extension||'m3u8'))return Response.json({error:'invalid_stream'},{status:400});
+   const currentExt=entry.episode.metadata.container_extension||'m3u8';
+   if(record.ext!==currentExt){
+    // A saved HLS link keeps the public episode ID when the owner replaces its file.
+    if(entry.definition.id==='comedy-muertos-sl'&&record.ext==='m3u8'&&currentExt==='mp4'&&
+       (request.method==='GET'||request.method==='HEAD')&&/^\d+$/.test(String(record.id))){
+     return new Response(null,{status:307,headers:{Location:record.id+'.mp4','Cache-Control':'private, no-store'}});
+    }
+    return Response.json({error:'invalid_stream'},{status:400});
+   }
    const prepared=await prepare(request,env,auth.session,entry.episode.id,{usageRootContext:{rootServer:COMEDY_SERIES_SERVER,rootSeriesId:entry.definition.id}});
    try{return await media(new Request(prepared.url,request),env,ctx);}
    catch(error){await prepared.release?.();throw error;}
