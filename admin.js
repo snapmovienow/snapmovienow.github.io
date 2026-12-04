@@ -1,6 +1,6 @@
 import {mountAdminBoxPanel} from './admin-boxpanel.js?v=2';
 import {mountAdminSupport} from './admin-support.js?v=client-support-1';
-import {mountAdminExclusive} from './admin-exclusive.js?v=static-forms-1';
+import {mountAdminExclusive} from './admin-exclusive.js?v=episode-check-1';
 import {mountAdminSeries} from './admin-series.js?v=static-forms-1';
 import {mountAdminSecurity} from './admin-security.js?v=static-forms-1';
 import {mountAdminOperations} from './admin-operations.js?v=43.4';
