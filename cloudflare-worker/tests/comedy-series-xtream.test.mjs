@@ -92,6 +92,34 @@ const oldEpisodeId=(await register([{kind:'episode',server:provider,upstreamId:'
 assert.equal((await handleXtream(new Request(origin+'/series/'+customer.username+'/'+customer.password+'/'+oldEpisodeId+'.m3u8'),dependencies())).status,200);assert.equal(providerPlays,1);
 
 const first=allEpisodes[0],record=records.get(first.id),series=own[0];
+// A player can resume a saved link without first fetching the updated series details.
+{
+ const details=async()=> (await (await api('get_series_info',{series_id:series.series_id})).json()).episodes['3'][3];
+ const savedLink=await details();
+ const source=saved.find(item=>item.id==='comedy-muertos-sl').episodes.find(ep=>ep.season===3&&ep.episode_num===4);
+ source.container_extension='mp4';
+ const before=prepared.length,headers={Range:'bytes=4096-8191'};
+ for(const method of ['GET','HEAD']){
+  const response=await handleXtream(new Request(savedLink.direct_source,{method,headers}),dependencies());
+  assert.equal(response.status,307);
+  assert.equal(response.headers.get('Cache-Control'),'private, no-store');
+  assert.equal(response.headers.get('Location'),savedLink.id+'.mp4');
+ }
+ assert.equal(prepared.length,before,'redirect must not open a provider connection');
+ const updated=await details();
+ assert.equal(updated.id,savedLink.id);
+ assert.equal(updated.direct_source,new URL(savedLink.id+'.mp4',savedLink.direct_source).href);
+ const current=await handleXtream(new Request(updated.direct_source,{headers}),dependencies());
+ assert.equal(current.status,200);
+ assert.equal(mediaRequests.at(-1).headers.get('Range'),headers.Range);
+ assert.equal((await play(savedLink,'mkv')).status,400);
+ user.permissions.series=false;
+ assert.equal((await play(savedLink)).status,403);
+ user.permissions.series=true;
+ saved[0].visible=false;
+ assert.equal((await play(savedLink)).status,404);
+ reset();
+}
 records.set(first.id,{...record,parentId:'2'});assert.equal((await play(first)).status,404);assert.equal(await adapter().progressReference(records.get(first.id),{user}),null);records.set(first.id,record);
 mediaFailure=true;await assert.rejects(()=>play(first),/fixture_media_failure/);assert.equal(released,1);mediaFailure=false;
 
