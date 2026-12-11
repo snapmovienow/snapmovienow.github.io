@@ -41,7 +41,22 @@ export async function labelPlayback(store,sql,leaseId,activity){
 }
 export async function touchPlayback(store,sql,leaseId,now=Date.now(),traffic=false){
  const rows=(await rowsFor(store,sql,' WHERE lease_id=? AND ended_at IS NULL',[String(leaseId)])).filter(row=>row.lease_id===String(leaseId)&&row.ended_at===null);
- for(const row of rows){const data=JSON.parse(row.data);if(row.last_seen_at>now-15000&&(!traffic||data.trafficObserved))continue;row.last_seen_at=Math.max(row.last_seen_at,now);if(traffic)data.trafficObserved=true;row.data=JSON.stringify(data);await save(store,sql,row);}
+ for(const row of rows){
+  const data=JSON.parse(row.data);
+  if(row.last_seen_at>now-15000&&(!traffic||data.trafficObserved))continue;
+  if(sql){
+   if(traffic&&data.trafficObserved!==true){
+    sql.exec("UPDATE smn_client_history SET last_seen_at=MAX(last_seen_at,?),data=json_set(data,'$.trafficObserved',json('true')) WHERE id=? AND ended_at IS NULL",now,row.id);
+   }else{
+    sql.exec("UPDATE smn_client_history SET last_seen_at=? WHERE id=? AND ended_at IS NULL AND last_seen_at<?",now,row.id,now);
+   }
+  }else{
+   row.last_seen_at=Math.max(row.last_seen_at,now);
+   if(traffic)data.trafficObserved=true;
+   row.data=JSON.stringify(data);
+   await save(store,sql,row);
+  }
+ }
 }
 export async function finishPlayback(store,sql,leaseId,reason='closed',now=Date.now()){
  const rows=(await rowsFor(store,sql,' WHERE lease_id=? AND ended_at IS NULL',[String(leaseId)])).filter(row=>row.lease_id===String(leaseId)&&row.ended_at===null);
