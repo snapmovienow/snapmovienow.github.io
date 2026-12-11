@@ -1,3 +1,4 @@
+import {presentCategoryNames, presentCategoryText} from './category-display-names.mjs';
 import {createComedyProviderCompletion} from './comedy-provider-completion.mjs';
 import {appleFragmentPlaylist,createAppleFragments,appleFragmentResponse} from './apple-live-fragments.mjs';
 import {isSignedStreamPath,liveHlsResourceExtension,signedStreamPath} from './signed-hls-path.mjs';
@@ -880,9 +881,11 @@ if(session.managed){
   const entries=Object.entries(data.episodes).flatMap(([season,rows])=>(Array.isArray(rows)?rows:[]).filter(ep=>/^\d+$/.test(String(ep.id))).map(ep=>({kind:'episode',server:b.server||'ccf',upstreamId:String(ep.id),parentId:String(b.series_id),activity:episodeActivity(data.info,ep,season),ext:cleanExt(ep.container_extension)})));
   if(entries.length)await registry(env,'/xtream-register',{entries});
  }
- support.reply(data);return support.finish(json(data));
+ support.reply(data);return support.finish(json(presentCategoryNames(op,data)));
 }
-const x=new URL(ORIGIN+"/player_api.php");x.searchParams.set("username",String(b.username));x.searchParams.set("password",String(b.password));if(op!=="auth")x.searchParams.set("action",actions[op]);if(op==="series_info"&&b.series_id)x.searchParams.set("series_id",String(b.series_id));if(op==="vod_info"&&b.vod_id)x.searchParams.set("vod_id",String(b.vod_id));if(op==="live_epg"){x.searchParams.set("stream_id",String(b.stream_id));x.searchParams.set("limit","24")}const up=await fetch(x,{headers:{"User-Agent":"SnapMovieNow/1.0"},redirect:"follow"});return new Response(await up.text(),{status:up.status,headers:{...cors,"content-type":up.headers.get("content-type")||"application/json"}})}catch(e){return support.finish(json({error:["body_too_large","invalid_json"].includes(e.message)?e.message:"upstream_unavailable"},e.message==="body_too_large"?413:e.message==="invalid_json"?400:502))}}
+const x=new URL(ORIGIN+"/player_api.php");x.searchParams.set("username",String(b.username));x.searchParams.set("password",String(b.password));if(op!=="auth")x.searchParams.set("action",actions[op]);if(op==="series_info"&&b.series_id)x.searchParams.set("series_id",String(b.series_id));if(op==="vod_info"&&b.vod_id)x.searchParams.set("vod_id",String(b.vod_id));if(op==="live_epg"){x.searchParams.set("stream_id",String(b.stream_id));x.searchParams.set("limit","24")}const up=await fetch(x,{headers:{"User-Agent":"SnapMovieNow/1.0"},redirect:"follow"});
+const body=await up.text();
+return new Response(up.ok?presentCategoryText(op,body):body,{status:up.status,headers:{...cors,"content-type":up.headers.get("content-type")||"application/json"}})}catch(e){return support.finish(json({error:["body_too_large","invalid_json"].includes(e.message)?e.message:"upstream_unavailable"},e.message==="body_too_large"?413:e.message==="invalid_json"?400:502))}}
 export default {scheduled(event,env,ctx){
  if(env.ENVIRONMENT==='staging')return;
  // Import status belongs to scheduled maintenance, independent of customer traffic.

@@ -1,3 +1,4 @@
+import {presentCategoryNames} from './category-display-names.mjs';
 import {isAdult} from './content-permissions.mjs';
 import {normaliseSeries} from './xtream-series.mjs';
 import {cleanPlaybackActivity,episodeActivity} from './playback-activity.mjs';
@@ -206,5 +207,6 @@ export async function handleXtream(req, deps) {
   const listInput={action,rows:mapped,auth,base:url.origin,categoryId,catalog:deps.catalog,register:deps.register,adultPolicy:deps.adultPolicy};
   const live=deps.localLive?await deps.localLive.list(listInput):mapped;
   const series=deps.localSeries?await deps.localSeries.list({...listInput,rows:live}):live;
-  return deps.json(deps.comedySeries?await deps.comedySeries.list({...listInput,rows:series}):series);
+  const result=deps.comedySeries?await deps.comedySeries.list({...listInput,rows:series}):series;
+  return deps.json(presentCategoryNames(action,result));
 }
