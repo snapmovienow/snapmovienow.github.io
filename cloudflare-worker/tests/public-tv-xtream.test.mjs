@@ -55,7 +55,10 @@ assert.deepEqual(rows.slice(0,rowsBefore.length),rowsBefore,'provider channels a
 assert.equal(added.length,20);assert.equal(new Set(added.map(c=>c.stream_id)).size,20);
 assert.deepEqual(await(await api('get_live_streams')).json(),rows,'stable IDs across catalog refreshes');
 for(const folder of publicFolders){
- const category=categories.find(c=>c.category_name===folder.aliases.at(-1)),expected=rows.filter(c=>c.category_id===category.category_id);
+ const publicName=folder.aliases.at(-1).replace(/^CANALES(?:[\s-]+|$)/i,'').trim();
+ const category=categories.find(c=>c.category_name===publicName);
+ assert.ok(category, 'missing public folder '+publicName);
+ const expected=rows.filter(c=>c.category_id===category.category_id);
  const filtered=await(await api('get_live_streams',{category_id:category.category_id},'POST')).json();assert.deepEqual(filtered.map(c=>c.stream_id),expected.map(c=>c.stream_id));
  for(const c of PUBLIC_TV_CHANNELS.filter(c=>c.categories.includes(folder.key)))assert.ok(expected.some(r=>r.name===c.name));
 }
