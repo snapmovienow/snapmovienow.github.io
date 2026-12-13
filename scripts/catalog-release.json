@@ -1,0 +1,195 @@
+{
+  "worker": "snapmovienow-edge",
+  "version": "5c3b15f5-9b44-4ce6-bcb7-fbc44c32b861",
+  "repairs": [
+    {
+      "module": "series-supplement.mjs",
+      "first": 5995,
+      "last": 6102,
+      "context": 2,
+      "previousLines": 10,
+      "previousHash": "fcbb18112b30975088a0a6d1467d86e3cf1eddfc993f463a886305bb6fddc97b",
+      "approvedHash": "5bddc4d900a37f87bcd0fa70b12bddbbf6b5721e859e8171f4e82cbb695b551f"
+    },
+    {
+      "module": "series-supplement.mjs",
+      "first": 6155,
+      "last": 6158,
+      "context": 2,
+      "previousLines": 0,
+      "previousHash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "approvedHash": "a61242968bc79f59ca78be257dd710dc67c20ba9a8fc1edd949a80437e88d9d1"
+    },
+    {
+      "module": "series-supplement.mjs",
+      "first": 6166,
+      "last": 6170,
+      "context": 2,
+      "previousLines": 4,
+      "previousHash": "fb686eb2ac0ac199541818eead7dc4c2c633af23848f62367a7007d4fa708250",
+      "approvedHash": "58a10eabb6ddd9cb7cf3027dcd91667fad908eac30a23de6e5b3c35965cb082c"
+    },
+    {
+      "module": "series-supplement.mjs",
+      "first": 6190,
+      "last": 6190,
+      "context": 2,
+      "previousLines": 1,
+      "previousHash": "62c5b4c5e98406403c224b38379ddb3589c636df1e3488fbd9963a7a86859d85",
+      "approvedHash": "63ff3b14a41d76cbecaafb58a20f25c028655a17b36a9cc2e0bf8de74e5b45cb"
+    },
+    {
+      "module": "xtream-bridge.mjs",
+      "first": 7446,
+      "last": 8181,
+      "context": 2,
+      "previousLines": 0,
+      "previousHash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "approvedHash": "055d1fd0dc60194ab2c96b6b0331c34e8ea7f748d54691f1ecba84afa67a7154"
+    },
+    {
+      "module": "xtream-bridge.mjs",
+      "first": 8434,
+      "last": 8434,
+      "context": 2,
+      "previousLines": 1,
+      "previousHash": "d8198472650e3f173d49b398eeae77eb3e6287b21921465fdd2b09e31b1e9a7f",
+      "approvedHash": "a365f23c9e00f384c3db0d953e6186597279eab69389cfffa1da36c86e71ffb6"
+    },
+    {
+      "module": "comedy-source.mjs",
+      "first": 10874,
+      "last": 10874,
+      "context": 2,
+      "previousLines": 0,
+      "previousHash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "approvedHash": "88e5476433ea97b9df180a7e3c3ff32c3244b80949e3e3e73e565c473c619d3f"
+    },
+    {
+      "module": "owned-media-source.mjs",
+      "first": 11520,
+      "last": 11522,
+      "context": 2,
+      "previousLines": 1,
+      "previousHash": "204ea007489a2ad1e66d56bbdebe4b58b03a679a461e527a521adf1eec33ad46",
+      "approvedHash": "3904a2bb5705678e989719abf297c548783c16cacbf4ad4b1a7a14bc76a93aab"
+    },
+    {
+      "module": "owned-media-source.mjs",
+      "first": 11590,
+      "last": 11591,
+      "context": 2,
+      "previousLines": 1,
+      "previousHash": "1604e76326b83eb4eeb3c5c0d801a5273fc68494b1d00f886e48052bba1b5d4b",
+      "approvedHash": "688fc591462259ac540b1b2b74988be49c3cbeadd8b2f895b140963d90eadedf"
+    },
+    {
+      "module": "exclusive-catalog.mjs",
+      "first": 11647,
+      "last": 11647,
+      "context": 2,
+      "previousLines": 1,
+      "previousHash": "ffe5842502a896572b57de4da4f4bb4cf2e8f0d879800c1ff1bf434040254e1f",
+      "approvedHash": "735d3a75a1fe9d0dbf9fbdefb7085e6a950773c339f736341b7cff90eb9ebe8b"
+    },
+    {
+      "module": "exclusive-catalog.mjs",
+      "first": 11674,
+      "last": 11676,
+      "context": 2,
+      "previousLines": 3,
+      "previousHash": "badfbf43827e6b1eb0a743db4b5585b319d00100b994bf8a1b6e98a4d592d4d1",
+      "approvedHash": "72726eed36d3f077e18d89b67746c11ee04d2335ccd5fb6eba3f89be1b4eda85"
+    },
+    {
+      "module": "exclusive-service.mjs",
+      "first": 12336,
+      "last": 12415,
+      "context": 2,
+      "previousLines": 0,
+      "previousHash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "approvedHash": "3c81802a0a02b1cf6c9d02decf39218c15c7b070147c1133dd2a4ec2beae2fbd"
+    },
+    {
+      "module": "exclusive-service.mjs",
+      "first": 12514,
+      "last": 12514,
+      "context": 2,
+      "previousLines": 1,
+      "previousHash": "2ada365a801fc78d2e74191849dbd0bacede8a8d5bc6f13eada4f8826ef10731",
+      "approvedHash": "38f6f4f87e1d9004fdaca1a41fb0690c2e1a3047e2dc8536428e841ccb391a0a"
+    },
+    {
+      "module": "exclusive-service.mjs",
+      "first": 12553,
+      "last": 12553,
+      "context": 2,
+      "previousLines": 1,
+      "previousHash": "6035be81b46373b4093ffc21d457e69e68cf5a1c136b44ada09d649d8646f2e0",
+      "approvedHash": "f3dce48f1f054259df81bdcf11639654924af7fabd8f646fe72c03d9112fbaef"
+    },
+    {
+      "module": "exclusive-service.mjs",
+      "first": 12592,
+      "last": 12592,
+      "context": 2,
+      "previousLines": 1,
+      "previousHash": "533852bf06e1ebb79676911945c30684d9dff2d55fdfe0b4d2b6af82366b79b9",
+      "approvedHash": "3b645707b0ae2e8910e7c4745cadd787dd4b3065342529a0a99d129c60ff82b7"
+    },
+    {
+      "module": "exclusive-service.mjs",
+      "first": 12632,
+      "last": 12632,
+      "context": 2,
+      "previousLines": 1,
+      "previousHash": "907feb23f37e9d5db7c7dc17409736bf5216df7e22d4e0df8cca8e21ba991050",
+      "approvedHash": "1e14d643b65de5431ffbdeeb631a107517963faeef210c10b1c87394be645166"
+    },
+    {
+      "module": "exclusive-service.mjs",
+      "first": 12654,
+      "last": 12654,
+      "context": 2,
+      "previousLines": 1,
+      "previousHash": "e7e5a428a8f8be57e7eed1527e43ef7f8549fb7bdce7e4a526d0b70a870b5d0c",
+      "approvedHash": "439beb485444cb54a4f83c4e3a9bdfca023f4b070ac288d3ecba302234f5e909"
+    },
+    {
+      "module": "exclusive-service.mjs",
+      "first": 12801,
+      "last": 12801,
+      "context": 2,
+      "previousLines": 1,
+      "previousHash": "2a0835392a01fc680b39d1dc3f25eaa7c4c522b592b87bb0cf5003d4e33ceaf3",
+      "approvedHash": "32f0475697ec823cff0c000e4d2e3cde3eb74954bccb4f26088e7fc9148a29aa"
+    },
+    {
+      "module": "lqsa-import.mjs",
+      "first": 12838,
+      "last": 12838,
+      "context": 2,
+      "previousLines": 1,
+      "previousHash": "03280d1289a7b40f3fc340942c9be5ed984f4e8d769f01b3f6d0d7707b484521",
+      "approvedHash": "e8a828d0097a10cbed7f1c1d0678b8f80ed33b20fe5c38d3285370d46c91dc72"
+    },
+    {
+      "module": "accounts.mjs",
+      "first": 18761,
+      "last": 18764,
+      "context": 2,
+      "previousLines": 0,
+      "previousHash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "approvedHash": "90e33fc33bae41887918ccaf042bf4cfcbda8550566c173d87f09808369396af"
+    },
+    {
+      "module": "index.js",
+      "first": 21023,
+      "last": 21026,
+      "context": 2,
+      "previousLines": 0,
+      "previousHash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "approvedHash": "84829b3b79a5be6232b51aa4220dbaf06251c26df5f949541ccd548a45d34001"
+    }
+  ]
+}

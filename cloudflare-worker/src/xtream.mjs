@@ -343,6 +343,7 @@ export async function handleXtream(req, deps) {
     if (!auth.user.permissions[permission(kind)]) return deps.json({error: 'content_disabled'}, 403);
     const record = await deps.resolve(publicId), expected = kind === 'series' ? 'episode' : kind;
     if (!record || record.kind !== expected) return deps.json({error: 'not_found'}, 404);
+    if (kind === 'live' && deps.contentSources?.matches(record)) return deps.contentSources.play(req, auth, record);
     if (deps.localLive?.matches(record)) return kind==='live'?deps.localLive.play(req,auth,{...record,ext:ext.toLowerCase()}):deps.json({error:'not_found'},404);
     if (deps.comedySeries?.matches(record)) return kind==='series'?deps.comedySeries.play(req,auth,{...record,ext:ext.toLowerCase()}):deps.json({error:'not_found'},404);
     if (deps.localSeries?.matches(record)) return kind==='series'?deps.localSeries.play(req,auth,{...record,ext:ext.toLowerCase()}):deps.json({error:'not_found'},404);
