@@ -39,6 +39,8 @@ jobs:
       - name: Build from Cloudflare deployment root
         run: npx --no-install wrangler deploy --dry-run --outdir .wrangler/quality-release --env=""
         working-directory: cloudflare-worker
+      - name: Verify production catalog integration points
+        run: node scripts/catalog-release.mjs cloudflare-worker/.wrangler/quality-release/index.js
       - run: npm run build:staging
       - name: Real SQLite invariants
         run: npm run test:storage

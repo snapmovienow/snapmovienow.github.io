@@ -163,6 +163,7 @@ try {
     "console.log('WORKER_FIXTURE_RAN'); if (process.env.SMN_FAIL_WORKER_FIXTURE) process.exit(3);\n");
   writeFileSync(path.join(checkout, 'tests/root.test.mjs'),
     "import 'smn-root-only-fixture'; console.log('ROOT_FIXTURE_RAN');\n");
+  writeFileSync(path.join(checkout, 'scripts/prepare-catalog-release.mjs'), "console.log('CATALOG_BUILD_FIXTURE_RAN');\n");
   writeFileSync(path.join(checkout, 'scripts/build-staging.mjs'), "console.log('STAGING_FIXTURE_RAN');\n");
   writeFileSync(path.join(checkout, 'tracked.txt'), 'original\n');
   const fixtureGit = (...args) => {
@@ -229,6 +230,7 @@ globalThis.fetch = async (url, options) => {
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /Quality approved[^\n]*\n[\s\S]*WORKER_FIXTURE_RAN[\s\S]*WRANGLER_FIXTURE_RAN/);
     assert.doesNotMatch(result.stdout, /ROOT_FIXTURE_RAN/);
+    if (script === 'deploy') assert.match(result.stdout, /CATALOG_BUILD_FIXTURE_RAN[\s\S]*WRANGLER_FIXTURE_RAN deploy \.wrangler\/catalog-production\/index\.js --no-bundle/);
     if (script === 'deploy:staging') assert.match(result.stdout, /STAGING_FIXTURE_RAN[\s\S]*WRANGLER_FIXTURE_RAN deploy --env staging/);
   }
   const rejectedDeploy = npm('deploy', worker, {SMN_GUARD_TEST_CONCLUSION: 'failure'});

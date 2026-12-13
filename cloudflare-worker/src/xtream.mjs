@@ -17,6 +17,185 @@ const idField = kind => kind.endsWith('_category') ? 'category_id' : kind === 's
 const permission = kind => kind === 'live' ? 'tv' : kind === 'movie' ? 'movies' : 'series';
 const entry = (kind, server, id, extra = {}) => ({kind, server, upstreamId: String(id), ...extra});
 
+const snapCategoryLabelActions = new Set([
+  'get_live_categories', 'get_vod_categories', 'get_series_categories',
+  'live_categories', 'vod_categories', 'series_categories'
+]);
+
+function snapPresentCategoryNames(action, rows) {
+  if (!snapCategoryLabelActions.has(action) || !Array.isArray(rows)) return rows;
+  return rows.map((row) => {
+    const name = row?.category_name;
+    if (typeof name !== 'string') return row;
+    const remainder = name.replace(/(?<![\p{L}\p{M}\p{N}])canales(?![\p{L}\p{M}\p{N}])(?:\s*[-‐‑‒–—−]+\s*)?/giu, '');
+    if (remainder === name) return row;
+    const label = remainder.replace(/^[\s\-‐‑‒–—−]+|[\s\-‐‑‒–—−]+$/gu, '').replace(/\s{2,}/gu, ' ');
+    return {...row, category_name: label || 'GENERAL'};
+  });
+}
+
+function snapPresentCategoryText(action, body) {
+  if (!snapCategoryLabelActions.has(action)) return body;
+  let rows;
+  try {
+    rows = JSON.parse(body);
+  } catch {
+    return body;
+  }
+  return Array.isArray(rows) ? JSON.stringify(snapPresentCategoryNames(action, rows)) : body;
+}
+
+function snapCountryLabel(name) {
+  if (typeof name !== "string") return null;
+  const label = name.normalize("NFD").replace(/\p{M}/gu, "").toUpperCase()
+    .replace(/[\s_()[\]\-‐‑‒–—−]+/gu, " ").trim();
+  const match = /^(COLOMBIA|ECUADOR|MEXICO)(?: (LOCAL))?$|^(CHILE)(?: (GEO BLOQUEO))?$/.exec(label);
+  return match ? { name: match[1] || match[3], bare: !match[2] && !match[4] } : null;
+}
+
+function snapFolderKey(server, id) {
+  return String(server || "") + ":" + String(id);
+}
+
+function snapCountryPlan(categories) {
+  const groups = new Map(), members = new Map();
+  for (const row of categories) {
+    const label = snapCountryLabel(row?.category_name);
+    if (!label || row.category_id == null || String(row.category_id) === "") continue;
+    const key = snapFolderKey(row._server, row.category_id);
+    let group = groups.get(label.name);
+    if (!group) {
+      group = { name: label.name, row, key, bare: label.bare };
+      groups.set(label.name, group);
+    } else if ((label.bare && !group.bare) || (label.bare === group.bare && key < group.key)) {
+      Object.assign(group, { row, key, bare: label.bare });
+    }
+    members.set(key, group);
+  }
+  return members;
+}
+
+function snapCountryCategories(rows, plan) {
+  const out = [], seen = new Set();
+  for (const row of rows) {
+    const group = plan.get(snapFolderKey(row?._server, row?.category_id));
+    if (!group) { out.push(row); continue; }
+    if (row !== group.row || seen.has(group)) continue;
+    seen.add(group);
+    out.push(row.category_name === group.name ? row : { ...row, category_name: group.name });
+  }
+  return out;
+}
+
+function snapCountryChannels(rows, plan, selected) {
+  if (!plan?.size) return rows;
+  const result = [];
+  for (const row of rows) {
+    if (!row) { if (!selected) result.push(row); continue; }
+    const groupFor = id => plan.get(snapFolderKey(row._server, id));
+    const primary = groupFor(row.category_id);
+    const extra = Array.isArray(row.category_ids) ? row.category_ids : null;
+    if (selected && primary !== selected && !extra?.some(id => groupFor(id) === selected)) continue;
+    const target = selected || primary;
+    let item = row;
+    if (target && (String(row.category_id) !== String(target.row.category_id) || row._server !== target.row._server)) {
+      item = { ...row, category_id: String(target.row.category_id) };
+      if (row._server !== target.row._server) item._category_server = target.row._server || "ccf";
+    }
+    if (extra?.some(id => { const group = groupFor(id); return group && String(group.row.category_id) !== String(id); })) {
+      const seen = new Set(), category_ids = [];
+      for (const id of extra) {
+        const group = groupFor(id);
+        if (group && seen.has(group)) continue;
+        if (group) seen.add(group);
+        category_ids.push(group ? String(group.row.category_id) : id);
+      }
+      item = { ...item, category_ids };
+    }
+    result.push(item);
+  }
+  return result;
+}
+
+async function snapCatalogExtras(deps, input) {
+  let rows = input.rows;
+  for (const service of [deps.contentSources, deps.localLive, deps.localSeries, deps.comedySeries]) {
+    if (service) rows = await service.list({ ...input, rows });
+  }
+  return rows;
+}
+
+// Only folder metadata is cached. Each entry belongs to an authenticated
+// account, its permissions, and the exact provider category snapshot.
+const snapCountrySnapshots = new WeakMap();
+function snapManagedScope(auth) {
+  return JSON.stringify([auth.user.id || auth.username, auth.user.version, auth.user.permissions]);
+}
+
+function snapRememberCountryIndex(raw, visible, mapped, named, auth) {
+  const publicIds = new Map();
+  let index = 0;
+  for (const row of visible) {
+    if (!row._server || !numeric(row.category_id)) continue;
+    publicIds.set(snapFolderKey(row._server, row.category_id), String(mapped[index++].category_id));
+  }
+  const state = { publicIds, plan: snapCountryPlan(named), until: Date.now() + 60000 };
+  let scopes = snapCountrySnapshots.get(raw);
+  if (!scopes) snapCountrySnapshots.set(raw, scopes = new Map());
+  const key = snapManagedScope(auth);
+  if (!scopes.has(key) && scopes.size >= 128) scopes.delete(scopes.keys().next().value);
+  scopes.set(key, state);
+  return state;
+}
+
+async function snapManagedCountryIndex(deps, input) {
+  let raw;
+  try { raw = await deps.catalog("get_live_categories"); } catch { return null; }
+  if (!Array.isArray(raw)) return null;
+  const saved = snapCountrySnapshots.get(raw)?.get(snapManagedScope(input.auth));
+  if (saved && saved.until > Date.now()) return saved;
+  const action = "get_live_categories";
+  const visible = input.auth.user.permissions.adults === false ? await deps.adultPolicy.filter(action, raw) : raw;
+  const mapped = await mapList(visible, "live_category", input.auth, deps, input.base);
+  const complete = await snapCatalogExtras(deps, { ...input, action, rows: mapped, categoryId: null });
+  return snapRememberCountryIndex(raw, visible, mapped, snapPresentCategoryNames(action, complete), input.auth);
+}
+
+function snapProviderCountryRows(rows, state, selected) {
+  const out = [];
+  for (const row of rows) {
+    const toPublic = id => state.publicIds.get(snapFolderKey(row._server, id));
+    const country = id => state.plan.get(snapFolderKey("", toPublic(id)));
+    const primary = country(row.category_id);
+    const extra = Array.isArray(row.category_ids) ? row.category_ids : null;
+    if (selected && primary !== selected && !extra?.some(id => country(id) === selected)) continue;
+    // mapList already translates the primary category. Its optional category_ids
+    // array comes from the provider and needs the same public ID namespace.
+    if (extra && (primary || extra.some(country))) {
+      out.push({ ...row, category_ids: extra.map(id => toPublic(id) ?? id) });
+    } else out.push(row);
+  }
+  return out;
+}
+
+export async function snapWebCountryCatalog(op, data, loadCategories) {
+  const named = snapPresentCategoryNames(op, data);
+  if (!Array.isArray(named)) return named;
+  if (op === "live_categories") return snapCountryCategories(named, snapCountryPlan(named));
+  if (op !== "live" || !named.length) return named;
+  let categories;
+  try { categories = await loadCategories(); } catch { return named; }
+  if (!Array.isArray(categories)) return named;
+  return snapCountryChannels(named, snapCountryPlan(snapPresentCategoryNames("live_categories", categories)));
+}
+
+export async function snapLegacyCountryText(op, body, loadCategories) {
+  if (op !== "live" && op !== "live_categories") return snapPresentCategoryText(op, body);
+  let data;
+  try { data = JSON.parse(body); } catch { return body; }
+  return Array.isArray(data) ? JSON.stringify(await snapWebCountryCatalog(op, data, loadCategories)) : body;
+}
+
 export function matchesXtream(path) {
   return path === '/player_api.php' || /^\/(live|movie|series|exclusive)\//.test(path);
 }
@@ -164,6 +343,7 @@ export async function handleXtream(req, deps) {
     if (!auth.user.permissions[permission(kind)]) return deps.json({error: 'content_disabled'}, 403);
     const record = await deps.resolve(publicId), expected = kind === 'series' ? 'episode' : kind;
     if (!record || record.kind !== expected) return deps.json({error: 'not_found'}, 404);
+    if (kind === 'live' && deps.contentSources?.matches(record)) return deps.contentSources.play(req, auth, record);
     if (deps.localLive?.matches(record)) return kind==='live'?deps.localLive.play(req,auth,{...record,ext:ext.toLowerCase()}):deps.json({error:'not_found'},404);
     if (deps.comedySeries?.matches(record)) return kind==='series'?deps.comedySeries.play(req,auth,{...record,ext:ext.toLowerCase()}):deps.json({error:'not_found'},404);
     if (deps.localSeries?.matches(record)) return kind==='series'?deps.localSeries.play(req,auth,{...record,ext:ext.toLowerCase()}):deps.json({error:'not_found'},404);
@@ -194,17 +374,26 @@ export async function handleXtream(req, deps) {
     if (auth.user.permissions.adults === false && !await deps.adultPolicy.allowed(record)) return deps.json({epg_listings: []});
     return deps.json(await deps.catalog(action, record.server, {stream_id: record.upstreamId, limit: String(Math.min(100, Math.max(1, Number(params.get('limit')) || 10)))}));
   }
-  const categoryId = params.get('category_id');
-  let rows = await deps.catalog(action);
-  if (!Array.isArray(rows)) throw Error('invalid_catalog');
-  if (auth.user.permissions.adults === false) rows = await deps.adultPolicy.filter(action, rows);
-  if (categoryId && !spec[1].endsWith('_category')) {
+  const categoryId = params.get("category_id");
+  const raw = await deps.catalog(action);
+  if (!Array.isArray(raw)) throw Error("invalid_catalog");
+  let rows = auth.user.permissions.adults === false ? await deps.adultPolicy.filter(action, raw) : raw;
+  const input = { action, auth, base: url.origin, categoryId, catalog: deps.catalog, register: deps.register, adultPolicy: deps.adultPolicy };
+  const liveState = action === "get_live_streams" ? await snapManagedCountryIndex(deps, input) : null;
+  const country = categoryId && liveState?.plan.get(snapFolderKey("", categoryId));
+  if (categoryId && !country && !spec[1].endsWith("_category")) {
     const category = await deps.resolve(categoryId);
-    rows = !category || category.kind !== categoryKind(spec[1]) ? [] : rows.filter(row => row._server === category.server && String(row.category_id) === category.upstreamId);
+    rows = !category || category.kind !== categoryKind(spec[1]) ? [] : rows.filter((row5) => row5._server === category.server && String(row5.category_id) === category.upstreamId);
   }
-  const mapped=await mapList(rows, spec[1], auth, deps, url.origin);
-  const listInput={action,rows:mapped,auth,base:url.origin,categoryId,catalog:deps.catalog,register:deps.register,adultPolicy:deps.adultPolicy};
-  const live=deps.localLive?await deps.localLive.list(listInput):mapped;
-  const series=deps.localSeries?await deps.localSeries.list({...listInput,rows:live}):live;
-  return deps.json(deps.comedySeries?await deps.comedySeries.list({...listInput,rows:series}):series);
+  if (liveState) {
+    rows = snapProviderCountryRows(rows, liveState, country);
+  }
+  const mapped = await mapList(rows, spec[1], auth, deps, url.origin);
+  const completed = await snapCatalogExtras(deps, { ...input, rows: mapped, categoryId: country ? null : categoryId });
+  const named = snapPresentCategoryNames(action, completed);
+  if (action === "get_live_categories") {
+    const state = snapRememberCountryIndex(raw, rows, mapped, named, auth);
+    return deps.json(snapCountryCategories(named, state.plan));
+  }
+  return deps.json(liveState ? snapCountryChannels(named, liveState.plan, country) : named);
 }
