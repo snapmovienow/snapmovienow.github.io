@@ -67,9 +67,9 @@ const previousIds=await(await env.PLAYBACK_SESSIONS.get('__smn_xtream_catalog_v1
 const accountStore=objects.get('__smn_accounts_v1').state.storage;
 const rows=await(await api('get_live_streams')).json(),categories=await(await api('get_live_categories')).json();
 assert.deepEqual(categories.filter(c=>c.category_name!=='LOCAL KANSAS'),beforeCategories,'keep all provider category identities and their relative order');
-assert.deepEqual(categories.map(c=>c.category_name),['CANALES-NOVELAS','LOCAL KANSAS','CANALES-DEPORTES']);
+assert.deepEqual(categories.map(c=>c.category_name),['NOVELAS','LOCAL KANSAS','DEPORTES']);
 assert.deepEqual(rows.slice(0,2),beforeRows,'provider channels and bookmarks remain unchanged');
-const local=rows.slice(2),novelas=categories.find(c=>c.category_name==='CANALES-NOVELAS');
+const local=rows.slice(2),novelas=categories.find(c=>c.category_name==='NOVELAS');
 const kansas=categories.find(c=>c.category_name==='LOCAL KANSAS');
 assert.deepEqual(local.map(c=>c.stream_id),previousIds,'moving the folder preserves existing channel IDs and favorites');
 assert.equal(local.length,8);assert.equal(new Set(local.map(c=>c.stream_id)).size,8);

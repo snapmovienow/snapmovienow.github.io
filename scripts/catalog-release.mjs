@@ -46,3 +46,32 @@ export function integrateRepairs(bundle, fragments) {
   approvedFragments(result, false);
   return result;
 }
+
+// Public CI can verify the compiled insertion sites without access to production modules.
+export function verifyPublicBundle(bundle) {
+  const lines = bundle.split('\n');
+  const contexts = new Map();
+  for (const size of new Set(manifest.repairs.map(r => r.context))) {
+    const index = new Map();
+    for (let i = 0; i <= lines.length - size; i++) {
+      const key = hash(lines.slice(i, i + size));
+      if (!index.has(key)) index.set(key, []);
+      index.get(key).push(i);
+    }
+    contexts.set(size, index);
+  }
+  let end = 0;
+  for (const r of manifest.repairs) {
+    const index = contexts.get(r.context);
+    const candidates = (index.get(r.beforeHash) || []).map(i => i + r.context).filter(start =>
+      start >= end && hash(lines.slice(start, start + r.previousLines)) === r.previousHash &&
+      hash(lines.slice(start + r.previousLines, start + r.previousLines + r.context)) === r.afterHash);
+    if (candidates.length !== 1) throw Error('Production repair needs review in ' + r.module + ' at reference line ' + r.first);
+    end = candidates[0] + r.previousLines;
+  }
+}
+
+if (process.argv[2] && import.meta.url === (await import('node:url')).pathToFileURL(process.argv[1]).href) {
+  verifyPublicBundle(await readFile(process.argv[2], 'utf8'));
+  console.log('Verified every private repair insertion site in the compiled public Worker.');
+}

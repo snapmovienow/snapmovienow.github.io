@@ -9,7 +9,9 @@
       "context": 2,
       "previousLines": 10,
       "previousHash": "fcbb18112b30975088a0a6d1467d86e3cf1eddfc993f463a886305bb6fddc97b",
-      "approvedHash": "5bddc4d900a37f87bcd0fa70b12bddbbf6b5721e859e8171f4e82cbb695b551f"
+      "approvedHash": "5bddc4d900a37f87bcd0fa70b12bddbbf6b5721e859e8171f4e82cbb695b551f",
+      "beforeHash": "22174040abda7504b6b5b83a6e5ec18cd1e1c2dbfb1501ceb567d2e6e5b46710",
+      "afterHash": "035364c4d118f704e15b0d399407a54750a92597f57f35c19084200479302f2a"
     },
     {
       "module": "series-supplement.mjs",
@@ -18,7 +20,9 @@
       "context": 2,
       "previousLines": 0,
       "previousHash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "approvedHash": "a61242968bc79f59ca78be257dd710dc67c20ba9a8fc1edd949a80437e88d9d1"
+      "approvedHash": "a61242968bc79f59ca78be257dd710dc67c20ba9a8fc1edd949a80437e88d9d1",
+      "beforeHash": "966cee811e1e690585d67e7d25744c3fd05d2c336d326f3b914524ba6a3d6848",
+      "afterHash": "14c664d66f8c40063a83f9368d9d84b9fe51b29e8b110daa636688cfbfe0a33e"
     },
     {
       "module": "series-supplement.mjs",
@@ -27,7 +31,9 @@
       "context": 2,
       "previousLines": 4,
       "previousHash": "fb686eb2ac0ac199541818eead7dc4c2c633af23848f62367a7007d4fa708250",
-      "approvedHash": "58a10eabb6ddd9cb7cf3027dcd91667fad908eac30a23de6e5b3c35965cb082c"
+      "approvedHash": "58a10eabb6ddd9cb7cf3027dcd91667fad908eac30a23de6e5b3c35965cb082c",
+      "beforeHash": "14ffef835f48d968641bb7ca77e0e49df49eed9e9ead0b8510e989dcddc268e2",
+      "afterHash": "e30b9a9c6eb6cee225d3f7568b6c00a10fa04f0c19e48994d28d0c997270f897"
     },
     {
       "module": "series-supplement.mjs",
@@ -36,7 +42,9 @@
       "context": 2,
       "previousLines": 1,
       "previousHash": "62c5b4c5e98406403c224b38379ddb3589c636df1e3488fbd9963a7a86859d85",
-      "approvedHash": "63ff3b14a41d76cbecaafb58a20f25c028655a17b36a9cc2e0bf8de74e5b45cb"
+      "approvedHash": "63ff3b14a41d76cbecaafb58a20f25c028655a17b36a9cc2e0bf8de74e5b45cb",
+      "beforeHash": "75dcb0425ec22c1d8be4a93f7798271ad405037beb870f0b04669c8c4f092509",
+      "afterHash": "059a1df7b4890952139d5515d16c7e140e641f5c2f53c687f021105a81ad9326"
     },
     {
       "module": "xtream-bridge.mjs",
@@ -45,7 +53,9 @@
       "context": 2,
       "previousLines": 0,
       "previousHash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "approvedHash": "055d1fd0dc60194ab2c96b6b0331c34e8ea7f748d54691f1ecba84afa67a7154"
+      "approvedHash": "055d1fd0dc60194ab2c96b6b0331c34e8ea7f748d54691f1ecba84afa67a7154",
+      "beforeHash": "5a59e6ce5bd5bffafbff30e5f8a59956eb94ed891a9eeb6183ccf0d76216fe85",
+      "afterHash": "e32bfd40f96091fff330b3a80d6c69d8ce4aacdc6b29a9e224cd020f11d901ac"
     },
     {
       "module": "xtream-bridge.mjs",
@@ -54,7 +64,9 @@
       "context": 2,
       "previousLines": 1,
       "previousHash": "d8198472650e3f173d49b398eeae77eb3e6287b21921465fdd2b09e31b1e9a7f",
-      "approvedHash": "a365f23c9e00f384c3db0d953e6186597279eab69389cfffa1da36c86e71ffb6"
+      "approvedHash": "a365f23c9e00f384c3db0d953e6186597279eab69389cfffa1da36c86e71ffb6",
+      "beforeHash": "7d85e570746de81515fdba1558fbf91acbab89eaf976150b3e1e9942d6f83879",
+      "afterHash": "f3b6191f970277c1132c940a50e83df7cb451c3575718f2720f68ee44a121827"
     },
     {
       "module": "comedy-source.mjs",
@@ -63,7 +75,9 @@
       "context": 2,
       "previousLines": 0,
       "previousHash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "approvedHash": "88e5476433ea97b9df180a7e3c3ff32c3244b80949e3e3e73e565c473c619d3f"
+      "approvedHash": "88e5476433ea97b9df180a7e3c3ff32c3244b80949e3e3e73e565c473c619d3f",
+      "beforeHash": "91aff3c82d9c9ed67fb1eb03d98f1ca251583767f15ee77401d9c70dbde80f96",
+      "afterHash": "baffb3d197f29bbbf6f87f7f49d6cfe1a7f023015134e1b2f20309ae89adfa57"
     },
     {
       "module": "owned-media-source.mjs",
@@ -72,7 +86,9 @@
       "context": 2,
       "previousLines": 1,
       "previousHash": "204ea007489a2ad1e66d56bbdebe4b58b03a679a461e527a521adf1eec33ad46",
-      "approvedHash": "3904a2bb5705678e989719abf297c548783c16cacbf4ad4b1a7a14bc76a93aab"
+      "approvedHash": "3904a2bb5705678e989719abf297c548783c16cacbf4ad4b1a7a14bc76a93aab",
+      "beforeHash": "1cb67ec90ca7b276fa484afaa57334443581862e86d71f61725bcfff8b2659d1",
+      "afterHash": "a1c4baf4b2ec19f161b5d06558272a3d1cbf895a2ed0b503419a78a4f6707ed9"
     },
     {
       "module": "owned-media-source.mjs",
@@ -81,7 +97,9 @@
       "context": 2,
       "previousLines": 1,
       "previousHash": "1604e76326b83eb4eeb3c5c0d801a5273fc68494b1d00f886e48052bba1b5d4b",
-      "approvedHash": "688fc591462259ac540b1b2b74988be49c3cbeadd8b2f895b140963d90eadedf"
+      "approvedHash": "688fc591462259ac540b1b2b74988be49c3cbeadd8b2f895b140963d90eadedf",
+      "beforeHash": "1c1ade9da9dadfbcc599a7dda2a5ddac9efba7bb43e075ea0151cf5566487539",
+      "afterHash": "a2a3d60777bf40fed357fec40cb4518492a1f51e962bfc90542df8436a4328ca"
     },
     {
       "module": "exclusive-catalog.mjs",
@@ -90,7 +108,9 @@
       "context": 2,
       "previousLines": 1,
       "previousHash": "ffe5842502a896572b57de4da4f4bb4cf2e8f0d879800c1ff1bf434040254e1f",
-      "approvedHash": "735d3a75a1fe9d0dbf9fbdefb7085e6a950773c339f736341b7cff90eb9ebe8b"
+      "approvedHash": "735d3a75a1fe9d0dbf9fbdefb7085e6a950773c339f736341b7cff90eb9ebe8b",
+      "beforeHash": "8f85ae9ca3e1a9a0cbec75fbaeca03255e6e90514eac5a47cf17b71ac737b883",
+      "afterHash": "eb02d52c57960292d4e362fde1f3816c546cd8c5c57c6dc911d8cff93b4cc333"
     },
     {
       "module": "exclusive-catalog.mjs",
@@ -99,7 +119,9 @@
       "context": 2,
       "previousLines": 3,
       "previousHash": "badfbf43827e6b1eb0a743db4b5585b319d00100b994bf8a1b6e98a4d592d4d1",
-      "approvedHash": "72726eed36d3f077e18d89b67746c11ee04d2335ccd5fb6eba3f89be1b4eda85"
+      "approvedHash": "72726eed36d3f077e18d89b67746c11ee04d2335ccd5fb6eba3f89be1b4eda85",
+      "beforeHash": "bb74d26e4b9a0b552a112f0f700c9ff726156d9474e3ef989276e87dffc313ff",
+      "afterHash": "3b2c7ce290847a83b0743596ee94eeb0f37b3027879a15f7f9ed17b055565b6a"
     },
     {
       "module": "exclusive-service.mjs",
@@ -108,7 +130,9 @@
       "context": 2,
       "previousLines": 0,
       "previousHash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "approvedHash": "3c81802a0a02b1cf6c9d02decf39218c15c7b070147c1133dd2a4ec2beae2fbd"
+      "approvedHash": "3c81802a0a02b1cf6c9d02decf39218c15c7b070147c1133dd2a4ec2beae2fbd",
+      "beforeHash": "412ca345ccf75bf9c0806bce695be8de808b79984251a7a54d202cf6101dd451",
+      "afterHash": "2b0ade8b46677efe0ff55edbdda645e69a3e39b6edf5ed6b5528ae2b48320f35"
     },
     {
       "module": "exclusive-service.mjs",
@@ -117,7 +141,9 @@
       "context": 2,
       "previousLines": 1,
       "previousHash": "2ada365a801fc78d2e74191849dbd0bacede8a8d5bc6f13eada4f8826ef10731",
-      "approvedHash": "38f6f4f87e1d9004fdaca1a41fb0690c2e1a3047e2dc8536428e841ccb391a0a"
+      "approvedHash": "38f6f4f87e1d9004fdaca1a41fb0690c2e1a3047e2dc8536428e841ccb391a0a",
+      "beforeHash": "24060f53aa90454954bfe0b0e535d05b19b5b384770c43cbef0e57a77004342f",
+      "afterHash": "16847a891bb732f8ebb5ea14c81e1ab34b23824045b4f7675d81420c86c19e79"
     },
     {
       "module": "exclusive-service.mjs",
@@ -126,7 +152,9 @@
       "context": 2,
       "previousLines": 1,
       "previousHash": "6035be81b46373b4093ffc21d457e69e68cf5a1c136b44ada09d649d8646f2e0",
-      "approvedHash": "f3dce48f1f054259df81bdcf11639654924af7fabd8f646fe72c03d9112fbaef"
+      "approvedHash": "f3dce48f1f054259df81bdcf11639654924af7fabd8f646fe72c03d9112fbaef",
+      "beforeHash": "7c116c601fe04fed004d5adf73c51ed36a671a265b6d2b34be1d5c92842faa93",
+      "afterHash": "9e4225936cda1a0015480b3700beb9fcdbd60821de71ab00ddf23876bb6a1be6"
     },
     {
       "module": "exclusive-service.mjs",
@@ -135,7 +163,9 @@
       "context": 2,
       "previousLines": 1,
       "previousHash": "533852bf06e1ebb79676911945c30684d9dff2d55fdfe0b4d2b6af82366b79b9",
-      "approvedHash": "3b645707b0ae2e8910e7c4745cadd787dd4b3065342529a0a99d129c60ff82b7"
+      "approvedHash": "3b645707b0ae2e8910e7c4745cadd787dd4b3065342529a0a99d129c60ff82b7",
+      "beforeHash": "ea505ff0201d96533414279747a0a700edbb6bc47c570a48874f76e7e2bc32bd",
+      "afterHash": "ce0f7ca7605d27cce8c1894b1866c17f301308caf0d933ec70b9d3a7f047cdd5"
     },
     {
       "module": "exclusive-service.mjs",
@@ -144,7 +174,9 @@
       "context": 2,
       "previousLines": 1,
       "previousHash": "907feb23f37e9d5db7c7dc17409736bf5216df7e22d4e0df8cca8e21ba991050",
-      "approvedHash": "1e14d643b65de5431ffbdeeb631a107517963faeef210c10b1c87394be645166"
+      "approvedHash": "1e14d643b65de5431ffbdeeb631a107517963faeef210c10b1c87394be645166",
+      "beforeHash": "a8f279f97b493584798d1cae8a9068783c22ac9aad939b411d667a35e3f20b1f",
+      "afterHash": "54275cd4db400537e1632b0dd590beb256c0059e287af8e4b74dac829cf76a8c"
     },
     {
       "module": "exclusive-service.mjs",
@@ -153,7 +185,9 @@
       "context": 2,
       "previousLines": 1,
       "previousHash": "e7e5a428a8f8be57e7eed1527e43ef7f8549fb7bdce7e4a526d0b70a870b5d0c",
-      "approvedHash": "439beb485444cb54a4f83c4e3a9bdfca023f4b070ac288d3ecba302234f5e909"
+      "approvedHash": "439beb485444cb54a4f83c4e3a9bdfca023f4b070ac288d3ecba302234f5e909",
+      "beforeHash": "e5c7604cf869868d415262bb89b2f45dfccd564191b27fcb510c611634da777c",
+      "afterHash": "a06ebe7a8a42d7a1b376098d6c0fd79f70b5d70fee0e7f9eb1556008db412c6d"
     },
     {
       "module": "exclusive-service.mjs",
@@ -162,7 +196,9 @@
       "context": 2,
       "previousLines": 1,
       "previousHash": "2a0835392a01fc680b39d1dc3f25eaa7c4c522b592b87bb0cf5003d4e33ceaf3",
-      "approvedHash": "32f0475697ec823cff0c000e4d2e3cde3eb74954bccb4f26088e7fc9148a29aa"
+      "approvedHash": "32f0475697ec823cff0c000e4d2e3cde3eb74954bccb4f26088e7fc9148a29aa",
+      "beforeHash": "aee6e5f4f36761443dfb71b3d2e3d2f8c3081fe10d158676a5ee7e767b832ff5",
+      "afterHash": "fc6f5565086eb2b34bff8f388eceac2e0c49ee361515f330a00e6e6cecb9b2f5"
     },
     {
       "module": "lqsa-import.mjs",
@@ -171,7 +207,9 @@
       "context": 2,
       "previousLines": 1,
       "previousHash": "03280d1289a7b40f3fc340942c9be5ed984f4e8d769f01b3f6d0d7707b484521",
-      "approvedHash": "e8a828d0097a10cbed7f1c1d0678b8f80ed33b20fe5c38d3285370d46c91dc72"
+      "approvedHash": "e8a828d0097a10cbed7f1c1d0678b8f80ed33b20fe5c38d3285370d46c91dc72",
+      "beforeHash": "ab2b3280e827ba348babc29440d05fed6994498acc347e59edfe0d888722f791",
+      "afterHash": "61ff974cc1df3aef21596cce6d72c6976bf8a9ab2e83bd40ad14ebcebb8eef00"
     },
     {
       "module": "accounts.mjs",
@@ -180,7 +218,9 @@
       "context": 2,
       "previousLines": 0,
       "previousHash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "approvedHash": "90e33fc33bae41887918ccaf042bf4cfcbda8550566c173d87f09808369396af"
+      "approvedHash": "90e33fc33bae41887918ccaf042bf4cfcbda8550566c173d87f09808369396af",
+      "beforeHash": "24a9afd9b48fdb684293d69890734355ab6b4446287b479a228ce63f169e170e",
+      "afterHash": "b6d7cf0ca5563302b998ead40c34e425baaf632807e867dd1b2bad8bceb0390d"
     },
     {
       "module": "index.js",
@@ -189,7 +229,9 @@
       "context": 2,
       "previousLines": 0,
       "previousHash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "approvedHash": "84829b3b79a5be6232b51aa4220dbaf06251c26df5f949541ccd548a45d34001"
+      "approvedHash": "84829b3b79a5be6232b51aa4220dbaf06251c26df5f949541ccd548a45d34001",
+      "beforeHash": "531290f57cbd4dc640349830b0162664b9e84b465fbe1892d5554e80f4785ee1",
+      "afterHash": "21ecaa96af039287af73b42d2bd95bfb6d925c819b39d9155bb74c93ff3e221f"
     }
   ]
 }
