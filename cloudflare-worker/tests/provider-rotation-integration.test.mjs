@@ -181,3 +181,107 @@ test('an idle restart at twenty-six hours can rotate safely before its preferred
   const resumed=await f.start({sid:'idle-restart',id:2});assert.equal(resumed.status,200);assert.equal(resumed.data.provider_id,'b');assert.equal((await f.binding()).selectedAt,selectedAt);await f.report(resumed);assert.equal((await f.binding()).selectedAt,f.clock.now);
  }finally{f.dispose();}
 });
+
+async function prepareLiveSwitch(f, viewer=0) {
+ const accountId='acct', lineId=viewer===0?'line':'line-'+viewer;
+ const username='viewer'+viewer, user=await f.storage.get('user:'+username);
+ user.resellerBridge={accountId,lineId};
+ user.permissions={tv:true,movies:true,series:true};
+ await f.storage.put('user:'+username,user);
+ await f.storage.put('reseller-line:'+accountId+':'+lineId,{username,revoked:false});
+ const recent={...await f.binding(viewer),selectedAt:f.clock.now-HOUR};
+ await f.storage.put(assignmentKey(user.id),{uid:user.id,groups:{ccf:recent}});
+ return (confirmedUsername=username)=>f.call('/client-support-portal',{
+  action:'client-support-switch-live',accountId,lineId,confirmedUsername
+ });
+}
+
+test('owner switch overrides a recent TV hint once, verifies the replacement and resumes automatic rotation',async()=>{
+ const f=await fixture();
+ try {
+  const switchLive=await prepareLiveSwitch(f);
+  const watching=await f.start({id:1});
+  assert.equal(watching.data.provider_id,'a');
+  await f.report(watching);
+  const queued=await switchLive();
+  assert.equal(queued.status,200);
+  assert.equal(queued.data.ok,true);
+  assert.equal(queued.data.state,'queued');
+  assert.equal((await f.leases.get(watching.data.lease_id)).provider_id,'a');
+  assert.equal(await f.leases.count({provider_id:'b'}),0);
+
+  const replacement=await f.start({id:2});
+  assert.equal(replacement.data.provider_id,'b');
+  await f.reportStage(replacement,'validation');
+  assert.equal((await f.binding()).provider_id,'a');
+  await f.reportStage(replacement,'signal',true,{evidence:'bytes'});
+  assert.equal((await f.binding()).provider_id,'b');
+  assert.equal((await f.binding()).selectedAt,f.clock.now);
+  await f.release(replacement);
+
+  await f.advance(23*HOUR);
+  const early=await f.start({id:3});
+  assert.equal(early.data.provider_id,'b');
+  await f.release(early);
+  await f.advance(2*HOUR);
+  const scheduled=await f.start({id:4});
+  assert.equal(scheduled.data.provider_id,'a');
+  await f.report(scheduled);
+  assert.equal((await f.binding()).provider_id,'a');
+ } finally { f.dispose(); }
+});
+
+test('manual switch requires a matching line and applies only to that viewer’s next live start',async()=>{
+ const f=await fixture();
+ try {
+  const switchLive=await prepareLiveSwitch(f);
+  await prepareLiveSwitch(f,1);
+  assert.equal((await switchLive('viewer1')).status,403);
+  const before=await f.start({id:1});
+  assert.equal(before.data.provider_id,'a');
+  await f.release(before);
+  assert.equal((await switchLive()).data.state,'queued');
+
+  const other=await f.start({sid:'other-viewer',user:1});
+  assert.equal(other.data.provider_id,'a');
+  const movie=await f.start({type:'movie',ext:'mp4',id:42});
+  assert.equal(movie.data.provider_id,'a');
+  await f.release(movie);
+  const live=await f.start({id:2});
+  assert.equal(live.data.provider_id,'b');
+  await f.report(live);
+  assert.equal((await f.leases.get(other.data.lease_id)).provider_id,'a');
+  assert.equal((await f.binding(1)).provider_id,'a');
+ } finally { f.dispose(); }
+});
+
+test('a full alternative leaves the existing assignment available and reports no switch',async()=>{
+ const f=await fixture();
+ try {
+  const switchLive=await prepareLiveSwitch(f);
+  f.lines[1].external=f.lines[1].maxConnections;
+  await f.advance(0);
+  const result=await switchLive();
+  assert.equal(result.data.state,'unavailable');
+  assert.equal(await f.leases.count(),0);
+  assert.equal((await f.binding()).provider_id,'a');
+  assert.equal((await f.start()).data.provider_id,'a');
+ } finally { f.dispose(); }
+});
+
+test('queued switches compete for the last slot at playback time without displacing another viewer',async()=>{
+ const f=await fixture();
+ try {
+  const first=await prepareLiveSwitch(f);
+  const second=await prepareLiveSwitch(f,1);
+  f.lines[1].external=2;
+  await f.advance(0);
+  assert.equal((await first()).data.state,'queued');
+  assert.equal((await second()).data.state,'queued');
+  assert.equal(await f.leases.count(),0);
+  const starts=await Promise.all([f.start(),f.start({sid:'other-viewer',user:1})]);
+  assert.deepEqual(starts.map(start=>start.data.provider_id).sort(),['a','b']);
+  assert.equal(await f.leases.count({provider_id:'b'}),1);
+  assert.equal(await f.leases.count(),2);
+ } finally { f.dispose(); }
+});

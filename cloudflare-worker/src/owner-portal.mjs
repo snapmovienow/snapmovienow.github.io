@@ -9,7 +9,7 @@ const headers={'Cache-Control':'private, no-store, max-age=0','Pragma':'no-cache
 const csp="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
 const json=(v,status=200,extra={})=>Response.json(v,{status,headers:{...headers,...extra}});
 const ticket=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{40,2000}$/.test(v);
-const supportActions=new Set(['client-support-read','client-support-check','client-support-incident-save']);
+const supportActions=new Set(['client-support-read','client-support-check','client-support-incident-save','client-support-repair-live','client-support-switch-live']);
 const supportFields=new Set(['action','accountId','lineId','page','pageSize','id','title','status','note','expectedRevision']);
 const supportIdentity=v=>typeof v==='string'&&/^[A-Za-z0-9_.:-]{1,80}$/.test(v);
 const supportUsername=v=>typeof v==='string'&&/^[a-zA-Z0-9_.@!-]{3,80}$/.test(v);
@@ -21,6 +21,7 @@ function validSupportReply(value,username){
 const supportErrors=new Map([['support_scope',403],['support_conflict',409],['support_not_found',404],['invalid_support_note',400],['invalid_support_input',400],['support_unavailable',503]]);
 function validSupportInput(v){
  if(!v||typeof v!=='object'||Array.isArray(v)||Object.keys(v).some(k=>!supportFields.has(k))||!supportActions.has(v.action)||!supportIdentity(v.accountId)||!supportIdentity(v.lineId))return false;
+ if(v.action==='client-support-repair-live'||v.action==='client-support-switch-live')return Object.keys(v).length===3;
  if(v.page!==undefined&&(!Number.isSafeInteger(v.page)||v.page<1||v.page>1000000)||v.pageSize!==undefined&&![10,25,50].includes(v.pageSize))return false;
  if(v.action!=='client-support-incident-save')return !['id','title','status','note','expectedRevision'].some(k=>Object.hasOwn(v,k));
  if(!['open','investigating','fixed_pending','resolved'].includes(v.status)||v.note!==undefined&&(typeof v.note!=='string'||v.note.length>2000)||v.title!==undefined&&(typeof v.title!=='string'||v.title.length>160))return false;
@@ -76,6 +77,11 @@ export function createOwnerPortal({getConfig,fetcher=fetch,supportCall}){return 
     if(supported.status===404&&view?.error==='not_found')return supportFailure('support_initializing',503,'upstream_http',undefined,{'Retry-After':'10'});
     const code=supportErrors.get(view?.error)===supported.status?view.error:'support_unavailable';
     return supportFailure(code,supportErrors.get(code)||503,'upstream_http');
+   }
+   if(supportInput.action==='client-support-repair-live'||supportInput.action==='client-support-switch-live'){
+    const validStates=supportInput.action==='client-support-repair-live'?['repaired','inactive']:['queued','unavailable','automatic','inactive'];
+    if(view?.ok!==true||!validStates.includes(view.state))return supportFailure('support_invalid_response',503,'invalid_response');
+    return json({ok:true,state:view.state});
    }
    if(supportInput.action!=='client-support-incident-save'&&!validSupportReply(view,customer.username))return supportFailure('support_invalid_response',503,'invalid_response');
    return json(view,supported.status);

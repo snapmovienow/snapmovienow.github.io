@@ -187,6 +187,18 @@ assert.deepEqual(await registerEntries([{...catalogEntry,ext:'mkv'}]),[firstId])
 assert.equal((await catalogCall('xtream-resolve',{id:firstId})).ext,'mkv','catalog edits still reach existing entries');
 assert.deepEqual(counterUse(),counterBeforeEdit);
 const channels = await (await api('get_live_streams')).json();
+{
+ const storage=objects.get('__smn_accounts_v1').state.storage;
+ const key='user:'+customer.username,original=await storage.get(key);
+ await storage.put(key,{...original,liveCatalogCompatibility:true});
+ try{
+  for(const device of [1,81]){
+   const compatible=await (await api('get_live_streams',{},device)).json();
+   assert.deepEqual(compatible,channels.map((row,index)=>({...row,num:row.num??index+1,
+    added:String(row.added??'0'),tv_archive:row.tv_archive??0,tv_archive_duration:row.tv_archive_duration??0,custom_sid:''})));
+  }
+ }finally{await storage.put(key,original);}
+}
 const series = await (await api('get_series')).json();
 const seriesCategories = await (await api('get_series_categories')).json();
 

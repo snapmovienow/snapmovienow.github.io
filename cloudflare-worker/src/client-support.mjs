@@ -1,14 +1,18 @@
 // Owner-only support projections. Callers authenticate the owner before using
 // the private read/save routes; observations require the current user identity.
-// This module never contacts a provider or changes an account, lease or source.
+// Owner TV actions share the same line check as reads. They never open a stream.
 import {contentPermissions} from './content-permissions.mjs';
 import {readInventoryPool} from './provider-inventory.mjs';
 import {usableProvider} from './provider-assignment.mjs';
 import {expectedPlaybackOutcome,playbackErrorCode} from './playback-outcomes.mjs';
+import {openLeaseStore} from './lease-store.mjs';
+import {assignmentKey} from './provider-assignment.mjs';
+import {manualLiveCandidate} from './provider-rotation.mjs';
+import {writeAudit} from './security.mjs';
 
 const DAY=86400000,RETENTION=30*DAY,INCIDENT_LIMIT=100,RECEIPT_LIMIT=128,RECEIPT_AGE=30*60000,SOURCE_RECENT=5*60000;
 const TYPES=['live','movie','series'],STATES=['open','investigating','fixed_pending','resolved'];
-const PORTAL_ACTIONS=new Set(['client-support-read','client-support-check','client-support-incident-save']);
+const PORTAL_ACTIONS=new Set(['client-support-read','client-support-check','client-support-incident-save','client-support-repair-live','client-support-switch-live']);
 const PATHS=new Set(['/client-support-read','/client-support-check','/client-support-incident-save','/client-support-observe','/client-support-portal']);
 const normal=value=>String(value||'').trim().toLowerCase();
 const validUsername=value=>typeof value==='string'&&/^[a-zA-Z0-9_.@!-]{3,80}$/.test(value);
@@ -176,12 +180,43 @@ async function saveManualIncident(store,sql,user,b,now){
  return answer({ok:true,incident:projectIncident(incident,now)});
 }
 
+async function ownerLiveAction(tx,user,action,leases,now){
+ const reply=state=>Response.json({ok:true,state});
+ if(user.status!=='active'||user.expiresAt&&user.expiresAt<=now||!contentPermissions(user.permissions).tv)return reply('inactive');
+ if(action==='client-support-repair-live'){
+  if(user.liveCatalogCompatibility!==true){
+   await tx.put('user:'+user.username.toLowerCase(),{...user,liveCatalogCompatibility:true});
+   await writeAudit(tx,'owner','live_catalog_repaired',user.username);
+  }
+  return reply('repaired');
+ }
+ const key=assignmentKey(user.id);
+ const profile=await tx.get(key);
+ const current=profile?.uid===user.id?profile.groups?.ccf:null;
+ const provider=await tx.get('provider');
+ const pool=provider?.mode==='panel'?await readInventoryPool(tx,now):null;
+ if(!pool?.lines?.length)return reply('unavailable');
+ const lines=pool.lines.filter(line=>(line.server||'ccf')==='ccf'&&usableProvider(line,now));
+ const health=await tx.get('provider-health')||{};
+ const counts=await leases.in(tx).providerCounts(now);
+ if(!manualLiveCandidate(lines,current,counts,health,'',now))return reply('unavailable');
+ // A new line has no previous source to displace. Its first start ranks the pool.
+ if(!current)return reply('automatic');
+ if(current.liveSwitch?.version===user.version&&current.liveSwitch.requestedAt>now-86400000)return reply('queued');
+ current.liveSwitch={version:user.version,requestedAt:now};
+ await tx.put(key,profile);
+ await writeAudit(tx,'owner','live_source_requested',user.username);
+ return reply('queued');
+}
+
 export async function clientSupportRoute(store,path,b,{sql=store.sql,now=Date.now()}={}){
  if(!PATHS.has(path))return fail('not_found',404);
  const portal=path==='/client-support-portal';
  if(!b||typeof b!=='object'||Array.isArray(b)||!Number.isSafeInteger(now)||now<=0)return fail('invalid_support_input');
  if(portal?(!PORTAL_ACTIONS.has(b.action)||!validId(b.accountId)||!validId(b.lineId)||!validUsername(b.confirmedUsername)):!validUsername(b.username))return fail('invalid_support_input');
  try{
+  const liveAction=portal&&(b.action==='client-support-repair-live'||b.action==='client-support-switch-live');
+  const liveLeases=liveAction&&b.action==='client-support-switch-live'?await openLeaseStore(store):null;
   return await transaction(store,async tx=>{
    // The portal authenticates the owner and confirms a current Site row first.
    // Resolve that exact row through the saved bridge mapping inside this same
@@ -189,11 +224,13 @@ export async function clientSupportRoute(store,path,b,{sql=store.sql,now=Date.no
    let username=normal(b.username),operation=path;
    if(portal){
     const line=await tx.get('reseller-line:'+b.accountId+':'+b.lineId);
+    if(liveAction&&line?.revoked)return fail('support_scope',403);
     if(!line||!validUsername(line.username)||normal(line.username)!==normal(b.confirmedUsername))return fail('support_scope',403);
     username=normal(line.username);operation='/'+b.action;
    }
    const user=await tx.get('user:'+username);if(!user||!validId(user.id))return fail(portal?'support_scope':'support_not_found',portal?403:404);
    if(portal&&(normal(user.username)!==username||user.resellerBridge?.accountId!==b.accountId||user.resellerBridge.lineId!==b.lineId))return fail('support_scope',403);
+   if(liveAction)return ownerLiveAction(tx,user,b.action,liveLeases,now);
    if(operation==='/client-support-observe'){
     const error=validateObservation(b,user,now);if(error)return fail(error,error==='support_scope'?403:400);
     if(b.serviceCheck===true)return answer({ok:true,ignored:true});

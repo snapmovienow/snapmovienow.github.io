@@ -395,5 +395,16 @@ export async function handleXtream(req, deps) {
     const state = snapRememberCountryIndex(raw, rows, mapped, named, auth);
     return deps.json(snapCountryCategories(named, state.plan));
   }
-  return deps.json(liveState ? snapCountryChannels(named, liveState.plan, country) : named);
+  const result = liveState ? snapCountryChannels(named, liveState.plan, country) : named;
+  if (action === 'get_live_streams' && auth.user.liveCatalogCompatibility === true) {
+    return deps.json(result.map((row, index) => ({
+      ...row,
+      num: row.num ?? index + 1,
+      added: String(row.added ?? '0'),
+      tv_archive: row.tv_archive ?? 0,
+      tv_archive_duration: row.tv_archive_duration ?? 0,
+      custom_sid: ''
+    })));
+  }
+  return deps.json(result);
 }

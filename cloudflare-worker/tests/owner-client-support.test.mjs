@@ -37,6 +37,27 @@ function harness(){
 }
 async function result(response){return {status:response.status,data:await response.json(),headers:response.headers};}
 const payload=(action='client-support-read',extra={})=>({action,accountId,lineId,...extra});
+test('TV repairs are owner-only, scoped, idempotent and do not reset credentials or sessions',async()=>{
+ const h=harness(),action='client-support-repair-live';
+ assert.equal((await h.request(payload(action,{page:1}))).status,400);
+ assert.equal((await h.request(payload('client-support-switch-live',{username:'other'}))).status,400);
+ assert.equal((await h.request(payload(action),{headers:{Cookie:''}})).status,401);
+ assert.equal(h.authorizations.length,0);
+ for(let attempt=0;attempt<2;attempt++){
+  const result=await h.request(payload(action));
+  assert.equal(result.status,200);
+  assert.deepEqual(await result.json(),{ok:true,state:'repaired'});
+ }
+ assert.deepEqual(await h.store.get('user:cliente01'),{...customer,liveCatalogCompatibility:true});
+ assert.equal((await h.store.get('security-audit')).length,1);
+ assert.equal((await h.request(payload('client-support-switch-live'))).status,200);
+ await h.store.put('user:cliente01',{...customer,permissions:{tv:false}});
+ assert.equal((await (await h.request(payload(action))).json()).state,'inactive');
+ assert.equal((await h.store.get('user:cliente01')).liveCatalogCompatibility,undefined);
+ await h.store.put('reseller-line:'+accountId+':'+lineId,{username:customer.username,revoked:true});
+ assert.equal((await h.request(payload(action))).status,403);
+ assert.equal((await h.request(payload('client-support-switch-live'))).status,403);
+});
 const business=store=>JSON.stringify([...store.values].filter(([k])=>!k.startsWith('support:')));
 function safe(value){const text=JSON.stringify(value);for(const privateValue of ['PRIVATE_HASH','PRIVATE_SALT','PRIVATE_SITE_TOKEN',cookie,accountId,lineId])assert.ok(!text.includes(privateValue));}
 

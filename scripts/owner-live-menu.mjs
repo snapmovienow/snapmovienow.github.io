@@ -1,0 +1,44 @@
+// Rendered only by the authenticated owner portal, beside Consultar soporte.
+export function OwnerLiveMenu({react, request, line, disabled, RepairIcon, SwitchIcon}) {
+  const [pending, setPending] = react.useState(false);
+  const [notice, setNotice] = react.useState(null);
+  const create = react.createElement;
+  async function apply(action) {
+    if (pending || disabled) return;
+    setPending(true);
+    setNotice(null);
+    try {
+      const result = await request('/api/client-support', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({action, accountId: line.account_id, lineId: line.id})
+      });
+      const messages = {
+        repaired: 'Lista corregida. La app la recibirá en su próxima actualización.',
+        queued: 'Cambio solicitado. Se probará otra fuente al abrir un canal. La rotación automática sigue activa.',
+        automatic: 'Esta línea aún no tiene fuente asignada. Se elegirá una al abrir un canal.',
+        unavailable: 'Ahora no hay otra fuente disponible. Puedes volver a intentarlo más tarde.',
+        inactive: 'Comprueba la vigencia de la línea y su permiso de TV en vivo.'
+      };
+      if (!result?.ok || !Object.hasOwn(messages, result.state)) throw Error('invalid_response');
+      setNotice({message: messages[result.state], warning: ['unavailable','inactive'].includes(result.state)});
+    } catch (error) {
+      const message = error.status === 401 ? 'La sesión venció. Vuelve a entrar desde el administrador.' :
+        'No se pudo confirmar la operación. Comprueba que la línea esté sincronizada.';
+      setNotice({message, warning: true});
+    } finally {
+      setPending(false);
+    }
+  }
+  function button(action, icon, label) {
+    return create('button', {type: 'button', disabled: disabled || pending, onClick: () => apply(action)},
+      create(icon, {size: 17}), label);
+  }
+  return create(react.Fragment, null,
+    button('client-support-repair-live', RepairIcon, 'Reparar canales'),
+    button('client-support-switch-live', SwitchIcon, 'Cambiar fuente ahora'),
+    (pending || notice) && create('div', {
+      className: notice?.warning ? 'notice warning' : 'notice info', role: 'status'
+    }, pending ? 'Comprobando la línea…' : notice.message)
+  );
+}

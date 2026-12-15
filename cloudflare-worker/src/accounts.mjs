@@ -25,7 +25,7 @@ import {initialRangeOutOfBounds} from './initial-range-evidence.mjs';
 import {recordChannelObservation,readChannelObservations} from './provider-channel-observations.mjs';
 import {affinityGroup,providerAffinity,rememberProvider,forgetProvider,recentlyValidated,pruneAffinities} from './provider-affinity.mjs';
 import {assignmentKey,usableProvider,assignedProvider,saveAssignment,mediaRecentlyFailed,recentAccountProof} from './provider-assignment.mjs';
-import {rotationPlan,rankRotationCandidates,logicalMediaKey} from './provider-rotation.mjs';
+import {rotationPlan,rankRotationCandidates,logicalMediaKey,manualLiveCandidate} from './provider-rotation.mjs';
 import {rotationEnabled,rememberProviderMedia,commitProviderRotation} from './provider-rotation-state.mjs';
 import {INVENTORY_MAX_AGE_MS,mergeInventories,readInventoryPool} from './provider-inventory.mjs';
 import {exclusiveCatalogRoute,exclusiveSnapshot,selectExclusive,visibleExclusive} from './exclusive-catalog.mjs';
@@ -158,9 +158,9 @@ export async function accountsFetch(state,env,req){
  if(p==='/xtream-count')return answer({connections:await leases.count({uid:b.uid})});
  if(p==='/xtream-login'){
   const username=normal(b.username),u=await store.get('user:'+username),key='xtream-auth:'+username+':'+b.authKey;
-  const cached=await store.get(key);if(cached&&cached.until>Date.now()&&alive(u)&&u.id===cached.uid&&u.version===cached.version){await safelyRecord(()=>recordCustomerActivity(store,u.id,Date.now(),b.connection));return answer({...publicUser(u),version:u.version});}
+  const cached=await store.get(key);if(cached&&cached.until>Date.now()&&alive(u)&&u.id===cached.uid&&u.version===cached.version){await safelyRecord(()=>recordCustomerActivity(store,u.id,Date.now(),b.connection));return answer({...publicUser(u),version:u.version,liveCatalogCompatibility:u.liveCatalogCompatibility===true});}
   const r=await accountsFetch(state,env,new Request('https://private/accounts/login',{method:'POST',body:JSON.stringify(b)}));if(!r.ok)return r;
-  const user=await r.json(),current=await store.get('user:'+username);if(!alive(current)||current.version!==user.version)return answer({error:'invalid_credentials'},401);await store.put(key,{uid:user.id,version:user.version,until:Date.now()+15*60000});return answer({...publicUser(current),version:user.version});
+  const user=await r.json(),current=await store.get('user:'+username);if(!alive(current)||current.version!==user.version)return answer({error:'invalid_credentials'},401);await store.put(key,{uid:user.id,version:user.version,until:Date.now()+15*60000});return answer({...publicUser(current),version:user.version,liveCatalogCompatibility:current.liveCatalogCompatibility===true});
  }
  if(p==='/status')return answer({configured:!!(await store.get('admin')),setupAvailable:!!env.ADMIN_SETUP_SECRET});
  if(p==='/setup'){
@@ -443,7 +443,13 @@ export async function accountsFetch(state,env,req){
    // A scheduled move gets one offer, not the whole startup retry budget.
    // After any failed offer, normal home/circuit failover protects playback.
    const rotation=enabled&&plan.eligible&&!waitForMidnight&&!b.exclude?.length?rankRotationCandidates(available,{primary,lines:eligible,counts,health,mediaKey:b.mediaKey,now})[0]:null;
-   const selected=continuation||(preserveHint&&preferred)||pendingHome||rotation||preferred||home||ranked[0];
+   // Check capacity again at the customer's next live start. Existing streams,
+   // range continuations and support probes must not consume the request.
+   const manualStart=!canary&&group==='ccf'&&binding?.liveSwitch?.version===u.version&&
+    binding.liveSwitch.requestedAt>now-86400000&&b.mediaKey?.startsWith('live|ccf|')&&
+    b.request_id&&!b.client?.serviceCheck&&!b.exclude?.length&&!owned.some(([,l])=>l.request_id===b.request_id);
+   const manual=manualStart&&(pendingHome||manualLiveCandidate(available,binding,counts,health,b.mediaKey,now));
+   const selected=manual||continuation||(preserveHint&&preferred)||pendingHome||rotation||preferred||home||ranked[0];
    if(!selected){const capacityBusy=candidates.length&&candidates.every(p=>health['account|'+p.id]?.busyUntil>now);const retry=candidates.map(p=>providerCircuitState(health,p.id,b.mediaKey,now).retryAfterMs).filter(Boolean);return answer({error:candidates.length&&!capacityBusy?'provider_temporarily_unavailable':'ccf_capacity',...(retry.length?{retry_after_ms:Math.min(...retry)}:{})},candidates.length&&!capacityBusy?503:409);}
    const previous=b.request_id&&owned.find(([,l])=>l.provider_id===selected.id&&l.providerCredentialKey===selected.credentialKey&&affinityGroup(l)===group&&l.mediaKey===b.mediaKey),sameRequest=previous&&previous[1].request_id===b.request_id;
    if(nativeRangeId&&sameRequest)extra.nativeRanges={...previous[1].nativeRanges,[nativeRangeId]:true};
@@ -451,7 +457,7 @@ export async function accountsFetch(state,env,req){
    if(trial.claimed)await tx.put('provider-health',trial.health);
    for(const [oldId]of sessionLeases)if(oldId!==id)await local.remove(oldId,'channel_changed');
    const lease={...(sameRequest?previous[1]:{}),sid:b.sid,uid:b.uid,username:b.username,version:b.version,provider_id:selected.id,providerServer:group,providerCredentialKey:selected.credentialKey,validatedAt,until:Date.now()+90000,...extra,startedAt:previous?previous[1].startedAt||extra.startedAt:extra.startedAt};
-   if(enabled&&plan.eligible&&rotation?.id===selected.id&&primary&&selected.id!==primary.id)lease.rotation={group,previousProviderId:binding.provider_id,previousProviderKey:binding.provider_key,previousSelectedAt:binding.selectedAt,timeZone:extra.client.timeZone||customerActivity?.timeZone||plan.timeZone,proposedAt:now};
+   if(manual||enabled&&plan.eligible&&rotation?.id===selected.id&&primary&&selected.id!==primary.id)lease.rotation={group,previousProviderId:binding.provider_id,previousProviderKey:binding.provider_key,previousSelectedAt:binding.selectedAt,timeZone:extra.client.timeZone||customerActivity?.timeZone||plan.timeZone,proposedAt:now};
    else if(pendingHome?.id===selected.id)lease.rotation=pendingLease.rotation;
    lease.assignmentSelectedAt=lease.rotation?.proposedAt||binding?.selectedAt||now;
    // A fresh account proof skips the network validation as before. It does
