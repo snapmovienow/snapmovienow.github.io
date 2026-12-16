@@ -120,14 +120,20 @@ export function createProviderCatalog(deps, env, ctx,{timeoutMs=CATALOG_FETCH_MS
         if(all&&all.until>Date.now()&&Array.isArray(all.data))acceptSnapshot({data:all.data.filter(row=>String(row._server||'ccf')===String(server)),savedAt:all.savedAt,until:all.until},cacheSource);
         else acceptSnapshot(null,'memory');
       }
-      if(!saved&&persist&&!options.memoryOnly){
+      const fullLive=(action==='get_live_streams'||action==='get_live_categories')&&!Object.keys(params).length;
+      // An owner refresh may run in a different region from the player. Look
+      // up a newer shared copy before making another origin request.
+      const after=fullLive&&Number.isSafeInteger(options.refreshAfter)&&options.refreshAfter>Date.now()-600000&&options.refreshAfter<=Date.now()+5000?options.refreshAfter:0;
+      if((!saved||saved.savedAt<after)&&persist&&!options.memoryOnly){
         try{acceptSnapshot(await readSaved(key,detail),'durable')}catch{acceptSnapshot(null,'memory')}
       }
+      if(fullLive&&!saved?.data?.length)saved=null;
+      const force=options.fresh||fullLive&&options.requireComplete||after>0&&(!saved||saved.savedAt<after);
       const freshFor=list?CATALOG_LIST_FRESH_MS:30000;
       if(detail&&saved&&saved.savedAt<=Date.now()-freshFor)saved=null;
       // Activity labels must not trigger provider traffic or delay a stream.
       if(options.cachedOnly)return options.withMetadata?(saved?{data:saved.data,savedAt:saved.savedAt}:null):saved?.data||null;
-      if(!options.fresh&&saved&&saved.savedAt>Date.now()-freshFor){sample?.cache(cacheSource);return saved.data;}
+      if(!force&&saved&&saved.savedAt>Date.now()-freshFor){sample?.cache(cacheSource);return saved.data;}
       stopLocal?.();sample?.cache('miss');
       const refresh=async(observation)=>{
         const seriesFailures=seriesDetail?new Set():null;
@@ -169,12 +175,15 @@ export function createProviderCatalog(deps, env, ctx,{timeoutMs=CATALOG_FETCH_MS
           const safe=await selectCatalogDetail(accounts,(account,signal)=>read(account,signal).catch(error=>{
             seriesFailures?.add(error instanceof SeriesCatalogError?error.message:'series_catalog_internal');
             throw error;
-          }),{hedgeMs,timeoutMs:Math.max(0,deadline-Date.now()),maxConcurrent:2,requireAllEmpty:action==='get_vod_streams'});
-          if(safe!==null){fresh++;const evidence=candidates.get(safe);if(evidence)references.push({server:id,ids:referenceIds(safe),account:evidence.account,at:evidence.at});return safe}
+          }),{hedgeMs,timeoutMs:Math.max(0,deadline-Date.now()),maxConcurrent:2,requireAllEmpty:action==='get_vod_streams'||fullLive});
+          // Never replace a working TV list with an empty reply, even if
+          // every account is currently returning an empty list.
+          if(safe!==null&&!(fullLive&&!safe.length)){fresh++;const evidence=candidates.get(safe);if(evidence)references.push({server:id,ids:referenceIds(safe),account:evidence.account,at:evidence.at});return safe}
           const retained=Array.isArray(saved?.data)?saved.data.filter(row=>row._server===id):null;
-          return retained?.length?retained:null;
+          return retained?.length?retained:fullLive&&safe!==null?[]:null;
         }));
         const good=replies.filter(x=>x!==null);
+        if(fullLive&&!fresh&&!saved&&replies.every(value=>Array.isArray(value)&&!value.length))return [];
         if(!good.length||!fresh){
           if(!seriesFailures)throw Error('upstream_unavailable');
           if(seriesFailures.has('series_catalog_internal'))throw new SeriesCatalogError('series_catalog_internal');
@@ -187,6 +196,7 @@ export function createProviderCatalog(deps, env, ctx,{timeoutMs=CATALOG_FETCH_MS
           const record=async()=>{try{const samples=await Promise.all(references.map(async r=>{const origin=await fingerprint(env.TICKET_SECRET,r.account.origin),scope=await fingerprint(env.TICKET_SECRET,JSON.stringify([r.account.origin,r.account.username]));return {server:r.server,ids:r.ids,at:r.at,origin,scope,keyScope:await fingerprint(env.TICKET_SECRET,'catalog-reference-key-v1'),fingerprint:await fingerprint(env.TICKET_SECRET,JSON.stringify([origin,scope,r.ids]))}}));await deps.registry(env,'/catalog-references-put',{samples})}catch{}};
           if(ctx?.waitUntil)ctx.waitUntil(record());
         }
+        if(fullLive&&fresh!==groups.size)return data;
         const savedAt=fresh===groups.size?Date.now():saved?.savedAt||Date.now();remember(data,savedAt);
         if(persist&&fresh===groups.size){
           const save=async()=>{try{
@@ -207,7 +217,12 @@ export function createProviderCatalog(deps, env, ctx,{timeoutMs=CATALOG_FETCH_MS
       const run=async(background=false)=>{start();if(deadline<=Date.now())throw Error('catalog_timeout');if(!cache.pending.has(key)){const work=refresh(background?null:sample).finally(()=>cache.pending.delete(key));cache.pending.set(key,work);return work}const stopShared=!background?sample?.phase('unattributed'):null;try{return await within(cache.pending.get(key))}finally{stopShared?.()}};
       // Old-but-valid snapshots are immediate while refresh runs in the
       // background. Local user permissions were already checked by handleXtream.
-      if(!options.fresh&&saved&&list&&ctx?.waitUntil){sample?.cache(cacheSource);ctx.waitUntil(run(true).catch(()=>{}));return saved.data}
+      if(!force&&saved&&list&&ctx?.waitUntil){sample?.cache(cacheSource);ctx.waitUntil(run(true).catch(()=>{}));return saved.data}
+      if(fullLive&&options.requireComplete){
+        const started=Date.now(),rows=await run(),latest=cache.entries.get(key);
+        if(!rows.length||latest?.data!==rows||latest.savedAt<started)throw Error('live_refresh_incomplete');
+        return rows;
+      }
       try{return await run()}catch(error){if(saved&&list){sample?.cache(cacheSource);return saved.data}throw error}
       }catch(error){
         if(!seriesDetail||error instanceof SeriesCatalogError||['provider_unavailable','provider_inactive','panel_unavailable'].includes(error?.message))throw error;

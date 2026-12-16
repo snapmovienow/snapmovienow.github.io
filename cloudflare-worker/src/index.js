@@ -734,7 +734,7 @@ const rotatePortalConfig=createGatewayRotation({directory,openConfig:openPortalC
 const resellerBridgeRequest=createResellerBridge(directory,undefined,{rotatePortalConfig,allOriginConnections,ccfExport:(env,body)=>ccfExporter(env,body),ownerAccess:(env,action,body)=>ownerAdminAccess.bridge(env,action,body),sealConfig:(env,body)=>sealPortalConfig(env,body),portalRecipient,mediaProbe:(env,body,ctx)=>probeResellerMedia(env,body,{unticket,sessionCall,directory,origin:ORIGIN,fetchMedia:fetchValidatedMedia,allocate:(env,session,server)=>managedPlayback(env,session,server,ctx),channel:async(env,session,id,server)=>{const permissions=contentPermissions(await (await directory(env,'/permissions',{username:session.username})).json());if(!permissions.tv)throw Error('content_disabled');const catalog=createProviderCatalog(catalogDeps,env,ctx),rows=await catalog('get_live_streams',server),allowed=permissions.adults?rows:await createAdultPolicy(catalog).filter('get_live_streams',rows);return allowed.find(row=>String(row.stream_id)===id&&String(row._server||'ccf')===server);}})});
 const portalConfig=async env=>{const stored=await (await directory(env,'/reseller-portal-config',{accountId:PORTAL_ACCOUNT})).json();return stored?.encrypted?openPortalConfig(env,stored.encrypted):null;};
 const resellerPortalRequest=createResellerPortal({getConfig:portalConfig,catalog:env=>boxpanelCall(env,{action:'boxpanel-catalog'},{role:'public'}),boxpanel:(env,body,accountId)=>boxpanelCall(env,body,{role:'reseller',accountId})});
-const ownerPortalRequest=createOwnerPortal({getConfig:portalConfig,supportCall:async(env,body,ctx)=>{
+const ownerPortalRequest=createOwnerPortal({getConfig:portalConfig,refreshLive:(env,ctx)=>createProviderCatalog(catalogDeps,env,ctx,{timeoutMs:6500}),supportCall:async(env,body,ctx)=>{
  const response=await directory(env,'/client-support-portal',body);
  if(response.ok&&body.action==='client-support-incident-save'&&ctx?.waitUntil)try{ctx.waitUntil(directory(env,'/audit-write',{actor:'owner',action:'client_support_followup',target:body.confirmedUsername}).then(r=>r.body?.cancel()).catch(()=>{}));}catch{}
  return response;
@@ -809,8 +809,12 @@ if(op==='playback_metric'){
 }
 if(op==='profile_get'||op==='profile_patch'){
  if(!session.managed)return json({error:'managed_profile_required'},403);
+ // A session cookie can be replaced in another tab while a video is open.
+ // The optional username binds that tab to the account it started with.
+ if(b.username!=null&&String(b.username).trim().toLowerCase()!==session.username.toLowerCase())return json({error:'profile_account_changed'},409);
  const r=await accountProfile(env,session,op==='profile_get'?'get':'patch',b.patches);
- const data=await r.json();if(Array.isArray(data.records))data.records=data.records.filter(p=>p.kind==='preference'||p.deleted&&!p.type||permissions[p.type==='live'?'tv':p.type==='movie'?'movies':'series']);
+ const data=await r.json();if(Array.isArray(data.records))data.records=data.records.filter(p=>
+  !p.type?(p.kind==='preference'||p.deleted):permissions[p.type==='live'?'tv':p.type==='movie'?'movies':'series']);
  return json(data,r.status);
 }
 

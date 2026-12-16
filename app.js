@@ -26,7 +26,7 @@ async function activateSession(info,nextSession,generation){
  document.getElementById('loginBtn').classList.add('hidden');document.getElementById('heroLogin').classList.add('hidden');
  showSessionNotice(persisted?'':'Sesión temporal: no pudimos guardar tu acceso en este navegador. Podrás seguir usándolo; al recargar podrías tener que iniciar sesión nuevamente.');
  document.getElementById('welcome').textContent='Catálogo conectado. Cargando contenido…';
- const partial=await loadCatalog();if(generation!==authGeneration||!authenticated||creds!==nextSession)return;
+ const partial=await loadCatalog({...info,receivedAt:persistenceStarted});if(generation!==authGeneration||!authenticated||creds!==nextSession)return;
  document.getElementById('welcome').textContent=partial?'Parte del catálogo no está disponible. Puedes usar el contenido cargado y volver a intentar más tarde.':'Películas, series y TV disponibles para tu cuenta.';
 }
 function loginFailure(error){
@@ -63,7 +63,7 @@ function addMeridianoOfficialLink(channels, categories) {
  return {channels:[meridiano, ...channels], categories:nextCategories};
 }
 
-async function loadCatalog(){
+async function loadCatalog(info){
  const loadingSession=creds;
  const catalog=await SMNCatalog.load({api,permissions});if(!authenticated||creds!==loadingSession)return;document.getElementById('content').hidden=false;
  const {movies:m,series:s,live:channels,categories:liveCategories,externalMovies:extra,externalSeries:extraSeries}=catalog;allMovies=[...m,...extra];allSeries=[...s,...extraSeries];
@@ -77,7 +77,7 @@ async function loadCatalog(){
  const category=document.getElementById('liveCategory');category.replaceChildren(new Option('Todas las categorías',''));
  ppvCategories=new Set(categories.filter(c=>/\bPPV\b/i.test(c.category_name)).map(liveCategoryKey));
  for(const c of categories)category.add(new Option(c.category_name,liveCategoryKey(c)));
- renderLive();renderContinue();startProfileSync();boundedTsUI?.update();return catalog.unavailable.length>0;
+ renderLive();startProfileSync(info);boundedTsUI?.update();return catalog.unavailable.length>0;
 }
 let liveLimit=100;
 function liveCategoryKey(item){return (item._category_server||item._server||'ccf')+':'+item.category_id}
@@ -87,16 +87,23 @@ function renderLive(){const q=normalizeSearch(document.getElementById('liveSearc
 for(const id of ['liveSearch','liveCategory'])document.getElementById(id).addEventListener('input',()=>{liveLimit=100;renderLive()});document.getElementById('liveMore').onclick=()=>{liveLimit+=100;renderLive()};
 function render(el,items,imgKey,nameKey){el.innerHTML="";const type=(["seriesRow","gnulaSeriesRow"].includes(el.id))?"series":"movie";(Array.isArray(items)?items.slice(0,80):[]).forEach(x=>{const d=document.createElement("div");d.className="card";d.tabIndex=0;d.addEventListener("click",()=>openDetail(x,type));const pic=x[imgKey]||x.stream_icon||x.cover||x.movie_image||x.info?.movie_image;if(pic)d.style.backgroundImage='url("'+String(pic).replace(/"/g,"")+'")';const b=document.createElement("b");b.textContent=x[nameKey]||"Sin título";d.appendChild(b);addSourceBadge(d,x);el.appendChild(d)});if(!el.children.length)el.innerHTML='<div class="card"><b>No hay contenido disponible</b></div>'}
 async function logout(reason){
- const generation=++authGeneration;sessionExpiry.cancel();
+ sessionExpiry.cancel();
  if(reason){try{globalThis.sessionStorage.setItem('smn_access_notice',reason)}catch{}}
  const session=creds?.access_token?creds:pendingLogout||SMNSessionClient.read(sessionStorageSource,{cookieMode:globalThis.SMNConfig?.cookieMode===true})||(globalThis.SMNConfig?.cookieMode?{access_token:'cookie'}:null);
- pendingLogout=session;saveContinue();stopPlayback();profileSync?.flush();profileSync?.stop();profileSync=null;favorites=[];profilePreferences={};resetLiveDiagnostics();
+ pendingLogout=session;stopPlayback();
+ const closing=profileSync?.flush({urgent:true});const generation=++authGeneration;profileSync?.stop();profileSync=null;favorites=[];profilePreferences={};resetLiveDiagnostics();
  authenticated=false;creds=null;allMovies=[];allSeries=[];allLive=[];ppvCategories.clear();currentPlay=null;
  const cleared=SMNSessionClient.clear(sessionStorageSource);showSessionNotice();document.getElementById('content').hidden=true;
  for(const id of ['detail','favoritesPanel','searchPanel','drawer'])document.getElementById(id).classList.remove('open');
  for(const id of ['movieRow','seriesRow','recentRow','gnulaRow','gnulaSeriesRow','continueRow','liveGrid','favoritesResults','searchResults'])document.getElementById(id).replaceChildren();
  document.body.classList.remove('authenticated');document.getElementById('loginBtn').classList.remove('hidden');document.getElementById('heroLogin').classList.remove('hidden');
  document.getElementById('submit').disabled=false;document.getElementById('submit').textContent='Entrar';document.getElementById('welcome').textContent=reason||'Has cerrado sesión.';
+ // The UI and local token are already cleared. Bound the final write so an
+ // unavailable profile service cannot hold the server session open indefinitely.
+ if(closing){
+  let timeout;
+  try{await Promise.race([closing,new Promise(resolve=>{timeout=setTimeout(resolve,1500)})])}finally{clearTimeout(timeout)}
+ }
  const revoked=await revokeSession(session);if(generation!==authGeneration)return;
  if(cleared||revoked){pendingLogout=null;location.href=location.pathname;return}
  showSessionNotice('El acceso está cerrado en esta pestaña, pero no pudimos confirmar el cierre completo. Reintenta antes de recargar.',true);
@@ -133,14 +140,38 @@ let favorites=[],profileSync=null,profilePreferences={};
 function userStorageKey(kind){return "smn_"+kind+"_"+encodeURIComponent(creds?.username||"")}
 function loadUserFavorites(){let stored=profileStorage.getItem(userStorageKey("favorites"));if(stored===null&&creds?.username){try{if(localStorage.getItem("smn_legacy_owner")===creds.username){stored=localStorage.getItem("smn_favorites");if(stored){localStorage.setItem(userStorageKey("favorites"),stored);localStorage.removeItem("smn_favorites")}}}catch{/* Keep legacy data when persistence is unavailable. */}}try{const list=JSON.parse(stored||"[]");favorites=Array.isArray(list)?list.filter(f=>f&&typeof f==="object"&&typeof f.key==="string"&&["movie","series","live"].includes(f.type)&&f.item&&typeof f.item==="object"&&!Array.isArray(f.item)):[]}catch{favorites=[]}}
 function progressKey(p){if(!p)return "";const x=p.item;return userStorageKey("progress")+"_"+p.type+"_"+(x._server||x.source||"ccf")+"_"+(p.episodeId||x.stream_id||x.series_id||x.id||x.name)}
-function savedProgress(p){const n=Number(profileStorage.getItem(progressKey(p))||0);return Number.isFinite(n)?n:0}
-function updatePlayLabel(){const b=document.getElementById("playBtn");if(!authenticated||!currentPlay||currentPlay.type==="series")return;if(currentPlay.type==="live"){b.textContent=isPpvEvent(currentPlay.item)?"▶ Ver evento":"▶ Ver en vivo";return}const t=savedProgress(currentPlay);b.textContent=t>30?"▶ Continuar":"▶ Reproducir"}
+function savedProgress(p){if(p?.recentOnly)return 0;const n=Number(profileStorage.getItem(progressKey(p))||0);return Number.isFinite(n)?n:0}
+function updatePlayLabel(){const b=document.getElementById("playBtn");if(!authenticated||!currentPlay||currentPlay.type==="series")return;if(currentPlay.type==="live"){b.textContent=isPpvEvent(currentPlay.item)?"▶ Ver evento":"▶ Ver en vivo";return}const t=savedProgress(currentPlay);b.textContent=t>5?"▶ Continuar":"▶ Reproducir"}
 let lastProgressSave=0;
-function currentProgressPlayer(video){if(video!==player||!video.currentSrc)return false;const attempt=playbackLifecycle.current;if(!attempt)return false;try{assertPlaybackAttempt(attempt);return true}catch{return false}}
-function persistCurrentProgress(){if(!currentProgressPlayer(player))return;saveContinue();if(currentPlay&&player.currentTime>0)profileStorage.setItem(progressKey(currentPlay),String(Math.floor(player.currentTime)))}
-let currentPlay=null;const detail=document.getElementById("detail"),moviePlayer=document.getElementById("player"),gnulaPlayer=document.getElementById("gnulaPlayer");let player=moviePlayer;document.getElementById("detailClose").addEventListener("click",()=>{stopPlayback();resetLiveDiagnostics();player.style.display="none";detail.classList.remove("open");updatePlayLabel()});function favKey(x,type){return type+":"+(x._server||x.source||"ccf")+":"+(x.stream_id||x.series_id||x.name)}function isFav(x,type){return favorites.some(f=>f.key===favKey(x,type))}function saveFav(){profileStorage.setItem(userStorageKey("favorites"),JSON.stringify(favorites));profileSync?.favorites(favorites.map(f=>profileReference(f.item,f.type)).filter(Boolean))}function renderFavorites(){const box=document.getElementById("favoritesResults");box.innerHTML="";const visible=favorites.filter(f=>catalogItemAllowed(f.item,f.type));visible.forEach(f=>{const d=document.createElement("div");d.className="card";if(f.img)d.style.backgroundImage='url("'+String(f.img).replace(/"/g,"")+'")';const b=document.createElement("b");b.textContent=f.item.name||"Sin título";d.appendChild(b);d.addEventListener("click",()=>{document.getElementById("favoritesPanel").classList.remove("open");openDetail(f.item,f.type)});box.appendChild(d)});if(!visible.length)box.innerHTML="<p>Aún no tienes películas o series favoritas.</p>"}document.getElementById("favoritesMenu").addEventListener("click",e=>{e.preventDefault();if(!authenticated){loginModal.classList.add("open");return}menu();renderFavorites();document.getElementById("favoritesPanel").classList.add("open")});document.getElementById("favoritesClose").addEventListener("click",()=>document.getElementById("favoritesPanel").classList.remove("open"));document.getElementById("heartBtn").addEventListener("click",()=>{if(!currentPlay)return;const {item,type}=currentPlay,key=favKey(currentPlay.item,currentPlay.type);const i=favorites.findIndex(f=>f.key===key);if(i>=0)favorites.splice(i,1);else if(favorites.length<100)favorites.push({key,type,item,updatedAt:Date.now(),img:item.stream_icon||item.cover||item.movie_image||item.info?.movie_image||""});saveFav();document.getElementById("heartBtn").textContent=isFav(item,type)?"♥":"♡";document.getElementById("heartBtn").classList.toggle("active",isFav(item,type))});async function openDetail(x,type,resumeEpisode=null){if(!authenticated){loginModal.classList.add("open");return}if(!catalogItemAllowed(x,type))return;if(type==='live'&&x.officialPage===meridianoOfficialPage){window.open(meridianoOfficialPage,'_blank','noopener,noreferrer');return}stopPlayback();resetLiveDiagnostics(type);player.style.display="none";document.getElementById("playBtn").disabled=false;detail.classList.add("open");document.getElementById("detailTitle").textContent=x.name||"Sin título";const pic=x.stream_icon||x.cover||x.movie_image||x.info?.movie_image;document.getElementById("detailHero").style.backgroundImage=pic?'url("'+String(pic).replace(/"/g,"")+'")':"";document.getElementById("detailMeta").textContent=type==="series"?"Serie":"Película";document.getElementById("detailPlot").textContent=x.plot||x.info?.plot||"Cargando información…";document.getElementById("detailEpisodes").innerHTML="";document.getElementById("playBtn").style.display=type!=="series"?"inline-block":"none";currentPlay={type,item:x};if(type==="live"){const ppv=isPpvEvent(x);document.getElementById("detailMeta").textContent=(ppv?"Evento PPV":"TV en vivo")+" · "+sourceName(x);document.getElementById("detailPlot").textContent=ppv?"La señal está disponible durante la ventana de transmisión del evento.":"Señal en directo";loadChannelGuide(x,currentPlay);document.getElementById("playBtn").disabled=false;document.getElementById("playerStatus").textContent="";document.getElementById("playBtn").click();return}const hb=document.getElementById("heartBtn");hb.textContent=isFav(x,type)?"♥":"♡";hb.classList.toggle("active",isFav(x,type));updatePlayLabel();if(x.source==="gnula"&&type==="movie"){document.getElementById("detailMeta").textContent=[x.exclusive?"Película · Exclusivo de SNAPTV":"Película · Gnula",x.year].filter(Boolean).join(" · ");document.getElementById("detailPlot").textContent=x.plot||"";return}const infoSelection=currentPlay,infoSession=creds;const infoCurrent=()=>authenticated&&creds===infoSession&&currentPlay===infoSelection&&detail.classList.contains("open");try{const info=await api(type==="series"?(x.source==="gnula"?"gnula_series_info":"series_info"):"vod_info",type==="series"?{series_id:x.series_id,server:x._server}:{vod_id:x.stream_id,server:x._server});if(!infoCurrent())return;const inf=info.info||info.movie_data||{};document.getElementById("detailPlot").textContent=inf.plot||inf.description||x.plot||"Información no disponible.";document.getElementById("detailMeta").textContent=[(type==="series"?"Serie":"Película")+" · "+sourceName(x),inf.releaseDate||inf.releasedate||inf.year,inf.genre,inf.rating].filter(Boolean).join(" · ");if(type==="series"&&info.episodes){const box=document.getElementById("detailEpisodes");Object.entries(info.episodes).forEach(([season,eps])=>{const h=document.createElement("h3");h.textContent="Temporada "+season;box.appendChild(h);(Array.isArray(eps)?eps:[]).forEach(ep=>{const b=document.createElement("button");b.className="episode";b.dataset.episodeId=String(ep.id);b.textContent=(ep.title||("Episodio "+(ep.episode_num||"")));b.addEventListener("click",async()=>{const selection=currentPlay;stopPlayback();const attempt=playbackLifecycle.begin({selection,session:creds});try{const r=await api(x.source==="gnula"?"gnula_token":"stream_token",{type:"series",server:x._server,series_id:x.series_id,id:ep.id,ext:ep.container_extension||"mp4",request_id:attempt.id,revision:attempt.revision});if(!playbackLifecycle.adopt(attempt,r.lease_id))return;assertPlaybackAttempt(attempt);if(!r.url)throw new Error("stream");currentPlay.episodeId=String(ep.id);currentPlay.episodeTitle=ep.title||("Episodio "+(ep.episode_num||""));await startPlayback(r.url,savedProgress(currentPlay),r.lease_id,attempt)}catch(e){if(playbackLifecycle.valid(attempt)){stopPlayback();document.getElementById("playerStatus").textContent=playbackError(e)}}});box.appendChild(b)})});if(resumeEpisode){const button=Array.from(box.querySelectorAll("button.episode")).find(b=>b.dataset.episodeId===String(resumeEpisode));if(button)button.click()}}}catch(e){if(infoCurrent())document.getElementById("detailPlot").textContent=x.plot||"Información no disponible."}}player.addEventListener("timeupdate",event=>{if(!currentProgressPlayer(event.currentTarget))return;if(!currentPlay||!player.currentTime)return;const now=Date.now();if(now-lastProgressSave>5000){profileStorage.setItem(progressKey(currentPlay),String(Math.floor(player.currentTime)));lastProgressSave=now;saveContinue()}});
+function currentProgressPlayer(video){if(video!==player||!(video.currentSrc??video.src))return false;const attempt=playbackLifecycle.current;if(!attempt)return false;try{assertPlaybackAttempt(attempt);return true}catch{return false}}
+function persistCurrentProgress(immediate=true){
+ if(!currentProgressPlayer(player)||!currentPlay||currentPlay.type==="live"||currentPlay.completed||!Number.isFinite(player.currentTime)||player.currentTime<1)return;
+ const attempt=playbackLifecycle.current,second=Math.floor(player.currentTime);
+ // A paused device must not claim the same checkpoint again after a fresh
+ // position arrived from another device.
+ if(attempt.savedSecond!==second){
+  attempt.savedSecond=second;lastProgressSave=Date.now();
+  profileStorage.setItem(progressKey(currentPlay),String(second));saveContinue();
+ }
+ if(immediate&&typeof profileSync!=="undefined")void profileSync?.flush();
+}
+function trackPlaybackTime(event){
+ if(currentProgressPlayer(event.currentTarget)&&Date.now()-lastProgressSave>5000)persistCurrentProgress(false);
+}
+function playbackStarted(event){
+ if(!currentProgressPlayer(event.currentTarget))return;
+ document.getElementById("playerStatus").textContent="";
+ if(currentPlay.type!=="live"){persistCurrentProgress(false);return}
+ const attempt=playbackLifecycle.current;
+ if(attempt.liveSaved)return;
+ const channel=currentPlay.liveActual||currentPlay.item,ref=profileReference(channel,"live");
+ if(!ref||channel.officialPage||!catalogItemAllowed(channel,"live"))return;
+ attempt.liveSaved=true;profileSync?.lastLive(ref);void profileSync?.flush();
+}
+let currentPlay=null;const detail=document.getElementById("detail"),moviePlayer=document.getElementById("player"),gnulaPlayer=document.getElementById("gnulaPlayer");let player=moviePlayer;document.getElementById("detailClose").addEventListener("click",()=>{stopPlayback();resetLiveDiagnostics();player.style.display="none";detail.classList.remove("open");updatePlayLabel()});function favKey(x,type){return type+":"+(x._server||x.source||"ccf")+":"+(x.stream_id||x.series_id||x.name)}function isFav(x,type){return favorites.some(f=>f.key===favKey(x,type))}function saveFav(){profileStorage.setItem(userStorageKey("favorites"),JSON.stringify(favorites));profileSync?.favorites(favorites.map(f=>profileReference(f.item,f.type)).filter(Boolean))}function renderFavorites(){const box=document.getElementById("favoritesResults");box.innerHTML="";const visible=favorites.filter(f=>catalogItemAllowed(f.item,f.type));visible.forEach(f=>{const d=document.createElement("div");d.className="card";if(f.img)d.style.backgroundImage='url("'+String(f.img).replace(/"/g,"")+'")';const b=document.createElement("b");b.textContent=f.item.name||"Sin título";d.appendChild(b);d.addEventListener("click",()=>{document.getElementById("favoritesPanel").classList.remove("open");openDetail(f.item,f.type)});box.appendChild(d)});if(!visible.length)box.innerHTML="<p>Aún no tienes películas o series favoritas.</p>"}document.getElementById("favoritesMenu").addEventListener("click",e=>{e.preventDefault();if(!authenticated){loginModal.classList.add("open");return}menu();renderFavorites();document.getElementById("favoritesPanel").classList.add("open")});document.getElementById("favoritesClose").addEventListener("click",()=>document.getElementById("favoritesPanel").classList.remove("open"));document.getElementById("heartBtn").addEventListener("click",()=>{if(!currentPlay)return;const {item,type}=currentPlay,key=favKey(currentPlay.item,currentPlay.type);const i=favorites.findIndex(f=>f.key===key);if(i>=0)favorites.splice(i,1);else if(favorites.length<100)favorites.push({key,type,item,updatedAt:Date.now(),img:item.stream_icon||item.cover||item.movie_image||item.info?.movie_image||""});saveFav();document.getElementById("heartBtn").textContent=isFav(item,type)?"♥":"♡";document.getElementById("heartBtn").classList.toggle("active",isFav(item,type))});async function openDetail(x,type,resumeEpisode=null,recentOnly=false){if(!authenticated){loginModal.classList.add("open");return}if(!catalogItemAllowed(x,type))return;if(type==='live'&&x.officialPage===meridianoOfficialPage){window.open(meridianoOfficialPage,'_blank','noopener,noreferrer');return}stopPlayback();resetLiveDiagnostics(type);player.style.display="none";document.getElementById("playBtn").disabled=false;detail.classList.add("open");document.getElementById("detailTitle").textContent=x.name||"Sin título";const pic=x.stream_icon||x.cover||x.movie_image||x.info?.movie_image;document.getElementById("detailHero").style.backgroundImage=pic?'url("'+String(pic).replace(/"/g,"")+'")':"";document.getElementById("detailMeta").textContent=type==="series"?"Serie":"Película";document.getElementById("detailPlot").textContent=x.plot||x.info?.plot||"Cargando información…";document.getElementById("detailEpisodes").innerHTML="";document.getElementById("playBtn").style.display=type!=="series"?"inline-block":"none";currentPlay={type,item:x,recentOnly};if(type==="live"){const ppv=isPpvEvent(x);document.getElementById("detailMeta").textContent=(ppv?"Evento PPV":"TV en vivo")+" · "+sourceName(x);document.getElementById("detailPlot").textContent=ppv?"La señal está disponible durante la ventana de transmisión del evento.":"Señal en directo";loadChannelGuide(x,currentPlay);document.getElementById("playBtn").disabled=false;document.getElementById("playerStatus").textContent="";document.getElementById("playBtn").click();return}const hb=document.getElementById("heartBtn");hb.textContent=isFav(x,type)?"♥":"♡";hb.classList.toggle("active",isFav(x,type));updatePlayLabel();if(x.source==="gnula"&&type==="movie"){document.getElementById("detailMeta").textContent=[x.exclusive?"Película · Exclusivo de SNAPTV":"Película · Gnula",x.year].filter(Boolean).join(" · ");document.getElementById("detailPlot").textContent=x.plot||"";return}const infoSelection=currentPlay,infoSession=creds;const infoCurrent=()=>authenticated&&creds===infoSession&&currentPlay===infoSelection&&detail.classList.contains("open");try{const info=await api(type==="series"?(x.source==="gnula"?"gnula_series_info":"series_info"):"vod_info",type==="series"?{series_id:x.series_id,server:x._server}:{vod_id:x.stream_id,server:x._server});if(!infoCurrent())return;const inf=info.info||info.movie_data||{};document.getElementById("detailPlot").textContent=inf.plot||inf.description||x.plot||"Información no disponible.";document.getElementById("detailMeta").textContent=[(type==="series"?"Serie":"Película")+" · "+sourceName(x),inf.releaseDate||inf.releasedate||inf.year,inf.genre,inf.rating].filter(Boolean).join(" · ");if(type==="series"&&info.episodes){const box=document.getElementById("detailEpisodes");Object.entries(info.episodes).forEach(([season,eps])=>{const h=document.createElement("h3");h.textContent="Temporada "+season;box.appendChild(h);(Array.isArray(eps)?eps:[]).forEach(ep=>{const b=document.createElement("button");b.className="episode";b.dataset.episodeId=String(ep.id);b.textContent=(ep.title||("Episodio "+(ep.episode_num||"")));b.addEventListener("click",async()=>{const selection=currentPlay;stopPlayback();const attempt=playbackLifecycle.begin({selection,session:creds});try{const r=await api(x.source==="gnula"?"gnula_token":"stream_token",{type:"series",server:x._server,series_id:x.series_id,id:ep.id,ext:ep.container_extension||"mp4",request_id:attempt.id,revision:attempt.revision});if(!playbackLifecycle.adopt(attempt,r.lease_id))return;assertPlaybackAttempt(attempt);if(!r.url)throw new Error("stream");currentPlay.episodeId=String(ep.id);currentPlay.episodeTitle=ep.title||("Episodio "+(ep.episode_num||""));await startPlayback(r.url,savedProgress(currentPlay),r.lease_id,attempt)}catch(e){if(playbackLifecycle.valid(attempt)){stopPlayback();document.getElementById("playerStatus").textContent=playbackError(e)}}});box.appendChild(b)})});if(resumeEpisode){const button=Array.from(box.querySelectorAll("button.episode")).find(b=>b.dataset.episodeId===String(resumeEpisode));if(button)button.click()}}}catch(e){if(infoCurrent())document.getElementById("detailPlot").textContent=x.plot||"Información no disponible."}}
+player.addEventListener("timeupdate",trackPlaybackTime);
 player.addEventListener("pause",event=>{if(!currentProgressPlayer(event.currentTarget))return;persistCurrentProgress();updatePlayLabel()});
-player.addEventListener("loadstart",()=>{document.getElementById("playerStatus").textContent="Cargando video…"});player.addEventListener("playing",()=>{document.getElementById("playerStatus").textContent=""});player.addEventListener("error",()=>{document.getElementById("playerStatus").textContent="No se pudo reproducir este video. Intenta otro título o contacta soporte."});
+player.addEventListener("loadstart",()=>{document.getElementById("playerStatus").textContent="Cargando video…"});player.addEventListener("playing",playbackStarted);player.addEventListener("error",()=>{document.getElementById("playerStatus").textContent="No se pudo reproducir este video. Intenta otro título o contacta soporte."});
 player.addEventListener("ended",event=>{if(!currentProgressPlayer(event.currentTarget)||!player.ended)return;releasePlayback();removeContinue();if(currentPlay)profileStorage.removeItem(progressKey(currentPlay));updatePlayLabel()});
 function liveFamily(name){return String(name||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/\((?:tv|e)\)/g," ").replace(/\b(?:2160|1080|720|480|360)p?\b|\b(?:4k|uhd|fhd|hd|sd)\b/g,"").replace(/[()\[\]]/g," ").replace(/\s+/g," ").trim()}
 function liveAlternatives(x){const family=liveFamily(x.name);return [x,...allLive.filter(c=>String(c.stream_id)!==String(x.stream_id)&&(c._server||"ccf")===(x._server||"ccf")&&liveFamily(c.name)===family).sort((a,b)=>Number(!/720/.test(a.name))-Number(!/720/.test(b.name)))].slice(0,3)}
@@ -155,7 +186,7 @@ const playbackLifecycle=createPlaybackLifecycle({cancel:(attempt,lease)=>sendPla
 function assertPlaybackAttempt(attempt){if(!authenticated||!playbackLifecycle.valid(attempt)||currentPlay!==attempt.selection||creds!==attempt.session||!detail.classList.contains("open"))throw Error("playback_superseded")}
 function releasePlayback(){playbackLease=null;return playbackLifecycle.cancel()}
 setInterval(async()=>{if(!authenticated||heartbeatBusy)return;const attempt=playbackLifecycle.current,lease=playbackLease,session=creds;heartbeatBusy=true;try{await api("playback_heartbeat",{lease_id:lease,request_id:attempt?.id})}catch(e){if(creds===session&&playbackLease===lease&&playbackLifecycle.current===attempt&&(e.status===401||e.status===410)){stopPlayback();document.getElementById("playerStatus").textContent="Tu acceso o reproducción ha finalizado. Inicia sesión nuevamente.";if(e.status===401)logout();}}finally{heartbeatBusy=false}},25000);
-window.addEventListener("pagehide",()=>{saveContinue();profileSync?.flush();stopPlayback();document.getElementById("playBtn").disabled=false;updatePlayLabel()});
+window.addEventListener("pagehide",()=>{stopPlayback();void profileSync?.flush({urgent:true});document.getElementById("playBtn").disabled=false;updatePlayLabel()});
 let liveDiagnostics=null, liveDiagnosticHistory=[],playbackMetrics=null;
 function beginPlaybackMetrics(video,attempt){if(typeof createPlaybackMetrics!=="function")return;const selection=attempt.selection,x=selection.liveActual||selection.item,session=creds;playbackMetrics=createPlaybackMetrics(video,{type:selection.type,quality:String(x.name||"").match(/\b(1080|720)\b/)?.[1]||"other",server:x._server||x.source||"ccf",send:metric=>creds===session&&authenticated?api("playback_metric",{metric,lease_id:attempt.lease,request_id:attempt.id,observation:{width:Number(video.videoWidth)||0,height:Number(video.videoHeight)||0}}):Promise.resolve()})}
 function resetLiveDiagnostics(type){liveDiagnosticHistory=[];document.getElementById("liveDiagnosticPanel").hidden=type!=="live";document.getElementById("liveDiagnosticText").hidden=true;document.getElementById("liveDiagnosticText").value="";document.getElementById("liveDiagnosticStatus").textContent="Si la señal se queda cargando, copia el diagnóstico y pégalo en el chat."}
@@ -202,46 +233,69 @@ const trackControls=SMNPlaybackTracks.create({
 });
 function syncTrackControls(){trackControls.sync()}
 async function startPlayback(url,resumeAt=0,leaseId=null,attempt){
- assertPlaybackAttempt(attempt);stopPlayback(false);playbackLease=leaseId;currentPlay.completed=false;trackControls.reset();
+ assertPlaybackAttempt(attempt);stopPlayback(false);playbackLease=leaseId;currentPlay.completed=false;currentPlay.recentOnly=false;lastProgressSave=0;trackControls.reset();
+ if(resumeAt>5)attempt.savedSecond=Math.floor(resumeAt);
  await mediaTransport.start({url,resumeAt,external:currentPlay.item.source==="gnula"||currentPlay.type==="live",type:currentPlay.type,attempt});
  assertPlaybackAttempt(attempt);syncTrackControls();player.scrollIntoView({behavior:"smooth",block:"center"});
 }
-gnulaPlayer.addEventListener("playing",event=>{if(!currentProgressPlayer(event.currentTarget))return;document.getElementById("playerStatus").textContent="";saveContinue()});
-gnulaPlayer.addEventListener("timeupdate",event=>{if(!currentProgressPlayer(event.currentTarget))return;if(currentPlay&&gnulaPlayer.currentTime>0){const now=Date.now();if(now-lastProgressSave>5000){profileStorage.setItem(progressKey(currentPlay),String(Math.floor(gnulaPlayer.currentTime)));lastProgressSave=now;saveContinue()}}});
+gnulaPlayer.addEventListener("playing",playbackStarted);
+gnulaPlayer.addEventListener("timeupdate",trackPlaybackTime);
 gnulaPlayer.addEventListener("pause",event=>{if(!currentProgressPlayer(event.currentTarget))return;persistCurrentProgress()});
-gnulaPlayer.addEventListener("ended",event=>{if(!currentProgressPlayer(event.currentTarget)||!gnulaPlayer.ended)return;removeContinue();if(currentPlay)profileStorage.removeItem(progressKey(currentPlay))});
+gnulaPlayer.addEventListener("ended",event=>{if(!currentProgressPlayer(event.currentTarget)||!gnulaPlayer.ended||currentPlay.type==="live")return;releasePlayback();removeContinue();if(currentPlay)profileStorage.removeItem(progressKey(currentPlay))});
 player.addEventListener("errordisplay",()=>{document.getElementById("playerStatus").textContent="Este dispositivo no pudo reproducir el formato del archivo."});
 
 function continueStorageKey(){return "smn_continue_"+encodeURIComponent(creds?.username||"")}
 function continueIdentity(p){return p.type+":"+(p.item._server||p.item.source||"ccf")+":"+(p.item.stream_id||p.item.series_id||p.item.id||p.item.name)}
-function readContinue(){try{const list=JSON.parse(profileStorage.getItem(continueStorageKey())||"[]");return Array.isArray(list)?list.filter(x=>x&&x.item&&typeof x.item==="object"&&!Array.isArray(x.item)&&["movie","series"].includes(x.type)).slice(0,8):[]}catch{return []}}
+function readContinue(){try{const list=JSON.parse(profileStorage.getItem(continueStorageKey())||"[]");return Array.isArray(list)?list.filter(x=>x&&x.item&&typeof x.item==="object"&&!Array.isArray(x.item)&&["movie","series","live"].includes(x.type)).slice(0,8):[]}catch{return []}}
 function saveContinue(){
-if(!creds||!currentPlay||currentPlay.type==="live"||currentPlay.completed||!player.currentSrc)return;
+if(!creds||!currentPlay||currentPlay.type==="live"||currentPlay.completed||!currentProgressPlayer(player))return;
 const time=Number(player.currentTime)||0;if(time<1)return;
 const p=currentPlay,key=continueIdentity(p),x=p.item;
 const item={source:x.source,_server:x._server,exclusive:x.exclusive,_adult:x._adult,name:x.name,stream_id:x.stream_id,series_id:x.series_id,id:x.id,container_extension:x.container_extension,stream_icon:x.stream_icon,cover:x.cover,movie_image:x.movie_image,plot:x.plot,year:x.year};
 const entry={key,type:p.type,item,episodeId:p.episodeId,episodeTitle:p.episodeTitle,time,duration:Number.isFinite(player.duration)?player.duration:0,updatedAt:Date.now()};
 try{profileStorage.setItem(continueStorageKey(),JSON.stringify([entry,...readContinue().filter(x=>x.key!==key)].slice(0,8)))}catch{}
-const reference=profileReference(x,p.type);if(reference)profileSync?.progress({...reference,time:entry.time,duration:Math.min(172800,entry.duration),episodeId:p.episodeId});
+const reference=profileReference(x,p.type);if(reference)profileSync?.progress({...reference,time:Math.min(172800,entry.time),duration:Math.min(172800,entry.duration),episodeId:p.episodeId});
 renderContinue();
 }
-function removeContinue(){if(!currentPlay||currentPlay.type==="live"||!creds)return;currentPlay.completed=true;profileSync?.removeProgress(continueIdentity(currentPlay));try{profileStorage.setItem(continueStorageKey(),JSON.stringify(readContinue().filter(x=>x.key!==continueIdentity(currentPlay))))}catch{}renderContinue()}
+function removeContinue(){
+ if(!currentPlay||currentPlay.type==="live"||!creds)return;
+ currentPlay.completed=true;
+ const key=continueIdentity(currentPlay),ref=profileReference(currentPlay.item,currentPlay.type);
+ profileSync?.removeProgress(ref&&(currentPlay.type==="movie"||currentPlay.episodeId)?{...ref,episodeId:currentPlay.episodeId}:key);
+ void profileSync?.flush();
+ profileStorage.setItem(continueStorageKey(),JSON.stringify(readContinue().filter(x=>x.key!==key)));
+ renderContinue();
+}
 function renderContinue(){
 const section=document.getElementById("continueSection"),row=document.getElementById("continueRow"),list=authenticated?readContinue().filter(e=>catalogItemAllowed(e.item,e.type)):[];row.replaceChildren();section.hidden=!list.length;
 document.getElementById("continueStatus").textContent=list.length+" / 8";
 for(const entry of list){const card=document.createElement("button");card.type="button";card.className="card continue-card";card.style.color="#fff";card.style.font="inherit";card.style.textAlign="left";
 const pic=entry.item.stream_icon||entry.item.cover||entry.item.movie_image;if(pic)card.style.backgroundImage='url("'+String(pic).replace(/"/g,"")+'")';
 const info=document.createElement("div");info.className="continue-info";const title=document.createElement("b");title.textContent=entry.item.name||"Sin título";info.append(title);
-const label=document.createElement("small");label.textContent=(entry.episodeTitle?entry.episodeTitle+" · ":"")+"Continuar · "+Math.floor(entry.time/60)+":"+String(Math.floor(entry.time%60)).padStart(2,"0");info.append(label);
-const bar=document.createElement("div");bar.className="continue-progress";const fill=document.createElement("span");fill.style.width=(entry.duration>0?Math.min(100,entry.time/entry.duration*100):0)+"%";bar.append(fill);info.append(bar);card.append(info);addSourceBadge(card,entry.item);
-card.addEventListener("click",async()=>{if(currentPlay&&player.currentSrc){player.pause();player.src=null;}profileStorage.setItem(progressKey(entry),String(Math.floor(entry.time)));await openDetail(entry.item,entry.type,entry.episodeId);if(entry.type==="movie")document.getElementById("playBtn").click()});row.append(card)}
+const label=document.createElement("small");
+if(entry.type==="live"){label.textContent="Volver al canal en vivo";info.append(label)}
+else if(entry.recentOnly){label.textContent="Reciente · Sin posición guardada";info.append(label)}
+else{
+ label.textContent=(entry.episodeTitle?entry.episodeTitle+" · ":"")+"Continuar · "+Math.floor(entry.time/60)+":"+String(Math.floor(entry.time%60)).padStart(2,"0");info.append(label);
+ const bar=document.createElement("div");bar.className="continue-progress";const fill=document.createElement("span");fill.style.width=(entry.duration>0?Math.min(100,entry.time/entry.duration*100):0)+"%";bar.append(fill);info.append(bar);
 }
-player.addEventListener("playing",saveContinue);
+card.append(info);addSourceBadge(card,entry.item);
+const session=creds;
+card.addEventListener("click",async()=>{
+ if(!authenticated||creds!==session||!card.isConnected||!catalogItemAllowed(entry.item,entry.type))return;
+ const opened=openDetail(entry.item,entry.type,entry.episodeId,entry.recentOnly),selection=currentPlay;
+ await opened;
+ if(entry.type==="movie"&&authenticated&&creds===session&&currentPlay===selection&&selection?.item===entry.item&&detail.classList.contains("open"))document.getElementById("playBtn").click();
+});row.append(card)}
+}
 
 const sessionExpiry=createSessionExpiry({expire:()=>logout("Tu acceso venció. Contacta al administrador para renovar.")});
 function armSessionExpiry(info){sessionExpiry.start(Number(info.session_expires_at||Number(info.user_info?.exp_date)*1000),Number(info.server_time||Date.now()),info.network_age_ms||0);if(!authenticated)throw Error("session_expired")}
 for(const event of ["pageshow","focus"])window.addEventListener(event,()=>sessionExpiry.check());
-document.addEventListener("visibilitychange",()=>{if(!document.hidden)sessionExpiry.check()});
+document.addEventListener("visibilitychange",()=>{
+ if(document.hidden){persistCurrentProgress();void profileSync?.flush({urgent:true});return}
+ sessionExpiry.check();if(authenticated)void profileSync?.refresh();
+});
 const accessNotice=(()=>{let notice=null;try{notice=globalThis.sessionStorage.getItem('smn_access_notice')}catch{}try{globalThis.sessionStorage.removeItem('smn_access_notice')}catch{}return notice})();
 if(accessNotice){document.getElementById('welcome').textContent=accessNotice;document.getElementById('msg').textContent=accessNotice}
 async function restoreSession(){
@@ -260,17 +314,76 @@ async function restoreSession(){
 
 function profileReference(item,type){const id=String(item.stream_id||item.series_id||item.id||"");if(!/^[a-zA-Z0-9_.:-]+$/.test(id))return null;const server=item._server||item.source||"ccf";return {key:type+":"+server+":"+id,type,id,server}}
 function profileCatalog(reference){const rows=reference.type==="live"?allLive:reference.type==="series"?allSeries:allMovies;return rows.find(item=>profileReference(item,reference.type)?.key===reference.key)}
-function localProfileRows(){let records=[];try{records=JSON.parse(profileStorage.getItem(userStorageKey("profile"))||"[]")}catch{}records=Array.isArray(records)?records.filter(p=>p&&typeof p==="object"&&!Array.isArray(p)&&typeof p.key==="string"&&["favorite","progress","preference"].includes(p.kind)):[];return [...records,...favorites.map(f=>{const r=profileReference(f.item,f.type);return r?{...r,kind:"favorite",updatedAt:f.updatedAt||1}:null}).filter(r=>r&&!records.some(p=>p.kind===r.kind&&p.key===r.key)),...readContinue().map(e=>{const r=profileReference(e.item,e.type);return r?{...r,kind:"progress",time:e.time,duration:Math.min(172800,e.duration||0),episodeId:e.episodeId,updatedAt:e.updatedAt||1}:null}).filter(r=>r&&!records.some(p=>p.kind===r.kind&&p.key===r.key))]}
+function localProfileRows(){let records=[];try{records=JSON.parse(profileStorage.getItem(userStorageKey("profile"))||"[]")}catch{}records=Array.isArray(records)?records.filter(p=>p&&typeof p==="object"&&!Array.isArray(p)&&typeof p.key==="string"&&["favorite","progress","preference"].includes(p.kind)):[];return [...records,...favorites.map(f=>{const r=profileReference(f.item,f.type);return r?{...r,kind:"favorite",updatedAt:f.updatedAt||1}:null}).filter(r=>r&&!records.some(p=>p.kind===r.kind&&p.key===r.key)),...readContinue().filter(e=>e.type!=="live"&&!e.recentOnly).map(e=>{const r=profileReference(e.item,e.type);return r?{...r,kind:"progress",time:e.time,duration:Math.min(172800,e.duration||0),episodeId:e.episodeId,updatedAt:e.updatedAt||1}:null}).filter(r=>r&&!records.some(p=>p.kind===r.kind&&p.key===r.key))]}
 function applyProfileRows(rows){
- const previous=readContinue();for(const p of rows)if(p.kind==="progress"&&p.deleted){const entry=previous.find(e=>e.key===p.key);if(entry)profileStorage.removeItem(progressKey(entry))}profileStorage.setItem(userStorageKey("profile"),JSON.stringify(rows));const next=[],history=[];
- for(const p of rows){if(p.deleted)continue;if(p.kind==="preference"){profilePreferences[p.key]=p.value;continue}const item=profileCatalog(p);if(!item||!catalogItemAllowed(item,p.type))continue;
- if(p.kind==="favorite")next.push({key:p.key,type:p.type,item,img:item.stream_icon||item.cover||item.movie_image||"",updatedAt:p.updatedAt});
- if(p.kind==="progress"){const entry={key:p.key,type:p.type,item,episodeId:p.episodeId,time:p.time,duration:p.duration,updatedAt:p.updatedAt};history.push(entry);profileStorage.setItem(progressKey(entry),String(p.time))}
+ const previous=readContinue();
+ for(const p of rows)if(p.kind==="progress"&&p.deleted){
+  const item=p.type&&profileCatalog(p),prior=previous.find(e=>e.key===p.key);
+  const entry=item&&(p.type==="movie"||p.episodeId)?{type:p.type,item,episodeId:p.episodeId}:prior;
+  if(entry)profileStorage.removeItem(progressKey(entry));
  }
- favorites=next;profileSync?.rememberFavorites(next);profileStorage.setItem(userStorageKey("favorites"),JSON.stringify(next));profileStorage.setItem(continueStorageKey(),JSON.stringify(history.sort((a,b)=>b.updatedAt-a.updatedAt).slice(0,8)));renderContinue();if(document.getElementById("favoritesPanel").classList.contains("open"))renderFavorites();
+ profileStorage.setItem(userStorageKey("profile"),JSON.stringify(rows));
+ const next=[],history=[],checkpoints=new Map(rows.filter(p=>p.kind==="progress").map(p=>[p.key,p]));
+ for(const p of rows){
+  if(p.deleted)continue;
+  if(p.kind==="preference"){
+   if(["lastLive","lastMovie","lastSeries"].includes(p.key)){
+    const type={lastLive:"live",lastMovie:"movie",lastSeries:"series"}[p.key];
+    if(type!==p.type||type==="series"&&!p.episodeId)continue;
+    const key=type+":"+p.server+":"+p.id,progress=checkpoints.get(key);
+    // A title-only request never replaces the position for that episode or
+    // resurrects a completed title unless it was opened again afterwards.
+    if(progress?.deleted&&progress.updatedAt>=p.updatedAt)continue;
+    if(progress&&!progress.deleted&&progress.time>0&&(type==="movie"||progress.episodeId===p.episodeId))continue;
+    const item=profileCatalog({...p,key});
+    if(item&&!item.officialPage&&catalogItemAllowed(item,type))history.push({key,type,item,episodeId:p.episodeId,recentOnly:type!=="live",updatedAt:p.updatedAt});
+   }else profilePreferences[p.key]=p.value;
+   continue;
+  }
+  const item=profileCatalog(p);if(!item||!catalogItemAllowed(item,p.type))continue;
+  if(p.kind==="favorite")next.push({key:p.key,type:p.type,item,img:item.stream_icon||item.cover||item.movie_image||"",updatedAt:p.updatedAt});
+  if(p.kind==="progress"&&["movie","series"].includes(p.type)&&Number.isFinite(p.time)&&p.time>0){
+   const prior=previous.find(e=>e.key===p.key&&e.episodeId===p.episodeId);
+   const entry={key:p.key,type:p.type,item,episodeId:p.episodeId,episodeTitle:prior?.episodeTitle,time:p.time,duration:p.duration,updatedAt:p.updatedAt};
+   history.push(entry);profileStorage.setItem(progressKey(entry),String(p.time));
+  }
+ }
+ favorites=next;profileSync?.rememberFavorites(next);profileStorage.setItem(userStorageKey("favorites"),JSON.stringify(next));
+ const ordered=history.sort((a,b)=>b.updatedAt-a.updatedAt||Number(!!a.recentOnly)-Number(!!b.recentOnly));
+ profileStorage.setItem(continueStorageKey(),JSON.stringify(ordered.filter((e,i)=>ordered.findIndex(other=>other.key===e.key)===i).slice(0,8)));
+ renderContinue();if(document.getElementById("favoritesPanel").classList.contains("open"))renderFavorites();
 }
-function startProfileSync(){profileSync?.stop();profilePreferences={};profileSync=SMNProfiles.create({api,local:localProfileRows,onData:applyProfileRows,onPersist:rows=>profileStorage.setItem(userStorageKey("profile"),JSON.stringify(rows))});profileSync.rememberFavorites(favorites);}
-window.addEventListener("focus",()=>{if(authenticated)profileSync?.refresh()});
+function startProfileSync(info={}){
+ profileSync?.stop();profilePreferences={};
+ const session=creds,username=session.username,generation=authGeneration,started=info.receivedAt??performance.now();
+ const current=()=>authenticated&&creds===session&&creds.username===username&&generation===authGeneration&&profileSync===sync;
+ const button=document.getElementById("refreshProfile"),status=document.getElementById("profileStatus");
+ status.textContent="Recuperando historial…";button.disabled=false;
+ const sync=SMNProfiles.create({
+  // Session transport injects the captured username, including for cookie auth.
+  api:(op,data)=>{if(!current())throw Error("session_changed");return api(op,data)},
+  local:localProfileRows,
+  now:()=>Number.isFinite(info.server_time)?Math.floor(info.server_time+(info.network_age_ms||0)+performance.now()-started):Date.now(),
+  onData:rows=>{if(current()){applyProfileRows(rows);if(!document.getElementById("playBtn").disabled)updatePlayLabel()}},
+  onPersist:rows=>{if(current())profileStorage.setItem(userStorageKey("profile"),JSON.stringify(rows))}
+ });
+ profileSync=sync;
+ sync.rememberFavorites(favorites);
+ sync.initial.then(ok=>{if(current()&&!button.disabled)status.textContent=ok?"":"No se pudo sincronizar. Puedes volver a intentarlo."});
+}
+async function refreshProfile(){
+ const sync=profileSync,session=creds,button=document.getElementById("refreshProfile"),status=document.getElementById("profileStatus");
+ if(!authenticated||!sync||button.disabled)return;
+ button.disabled=true;status.textContent="Actualizando historial…";
+ let ok=false;
+ try{persistCurrentProgress();ok=await sync.refresh()}catch{/* Leave local history available for the next retry. */}
+ if(!authenticated||creds!==session||profileSync!==sync)return;
+ button.disabled=false;
+ status.textContent=ok?"Historial actualizado.":"No se pudo sincronizar el historial. Vuelve a intentarlo.";
+}
+document.getElementById("refreshProfile").addEventListener("click",refreshProfile);
+window.addEventListener("focus",()=>{if(authenticated)void profileSync?.refresh()});
+window.addEventListener("pageshow",event=>{if(event.persisted&&authenticated)void profileSync?.refresh()});
 for(const [name,handler]of [["menu",menu],["logout",()=>logout()],["login",doLogin]])for(const button of document.querySelectorAll('[data-action="'+name+'"]'))button.addEventListener("click",handler);
 if(creds?.username&&!profileStorage.getItem("smn_legacy_owner"))profileStorage.setItem("smn_legacy_owner",creds.username);
 

@@ -58,6 +58,13 @@ try{
  await page.waitForFunction(()=>document.body.classList.contains('authenticated')&&document.querySelector('#movieRow b')?.textContent==='Película de prueba');
  await page.locator('#movieRow .card').first().click();await page.locator('#heartBtn').click();await page.waitForTimeout(1500);assert.ok([...profile.values()].some(p=>p.kind==='favorite'&&!p.deleted));
  await page.locator('#detailClose').click();await page.locator('header [data-action="menu"]').click();await page.locator('#favoritesMenu').click();assert.equal(await page.locator('#favoritesResults .card').count(),1);await page.locator('#favoritesClose').click();
+ // An independent account update must appear without a new login or a page reload.
+ profile.set('progress:movie:ccf:42',{kind:'progress',key:'movie:ccf:42',type:'movie',server:'ccf',id:'42',time:377,duration:5000,updatedAt:Date.now()});
+ await page.locator('#refreshProfile').click();
+ await page.locator('#profileStatus').filter({hasText:'Historial actualizado.'}).waitFor();
+ await page.locator('#continueRow').filter({hasText:'Continuar · 6:17'}).waitFor();
+ assert.equal(await page.locator('#refreshProfile').isEnabled(),true);
+ assert.equal(await page.locator('#refreshProfile').evaluate(e=>e.getBoundingClientRect().right<=innerWidth),true);
  const panel=await context.newPage();panel.on('pageerror',e=>errors.push(e.message));await panel.goto(base+'/admin.html');await panel.locator('#loginForm [name="username"]').fill('owner');await panel.locator('#loginForm [name="password"]').fill('owner-password-test');await panel.locator('#loginForm button').click();await panel.locator('#securityState').filter({hasText:'desactivado'}).waitFor();
  await panel.locator('#adminLoginAlert').filter({hasText:'10 intentos rechazados en 5 minutos'}).waitFor();
  await panel.locator('#capacityInventory').filter({hasText:'3 cupos totales'}).waitFor();

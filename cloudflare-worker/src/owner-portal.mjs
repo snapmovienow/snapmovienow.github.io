@@ -9,7 +9,7 @@ const headers={'Cache-Control':'private, no-store, max-age=0','Pragma':'no-cache
 const csp="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
 const json=(v,status=200,extra={})=>Response.json(v,{status,headers:{...headers,...extra}});
 const ticket=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{40,2000}$/.test(v);
-const supportActions=new Set(['client-support-read','client-support-check','client-support-incident-save']);
+const supportActions=new Set(['client-support-read','client-support-check','client-support-incident-save','client-support-repair-live','client-support-switch-live']);
 const supportFields=new Set(['action','accountId','lineId','page','pageSize','id','title','status','note','expectedRevision']);
 const supportIdentity=v=>typeof v==='string'&&/^[A-Za-z0-9_.:-]{1,80}$/.test(v);
 const supportUsername=v=>typeof v==='string'&&/^[a-zA-Z0-9_.@!-]{3,80}$/.test(v);
@@ -21,6 +21,7 @@ function validSupportReply(value,username){
 const supportErrors=new Map([['support_scope',403],['support_conflict',409],['support_not_found',404],['invalid_support_note',400],['invalid_support_input',400],['support_unavailable',503]]);
 function validSupportInput(v){
  if(!v||typeof v!=='object'||Array.isArray(v)||Object.keys(v).some(k=>!supportFields.has(k))||!supportActions.has(v.action)||!supportIdentity(v.accountId)||!supportIdentity(v.lineId))return false;
+ if(v.action==='client-support-repair-live'||v.action==='client-support-switch-live')return Object.keys(v).length===3;
  if(v.page!==undefined&&(!Number.isSafeInteger(v.page)||v.page<1||v.page>1000000)||v.pageSize!==undefined&&![10,25,50].includes(v.pageSize))return false;
  if(v.action!=='client-support-incident-save')return !['id','title','status','note','expectedRevision'].some(k=>Object.hasOwn(v,k));
  if(!['open','investigating','fixed_pending','resolved'].includes(v.status)||v.note!==undefined&&(typeof v.note!=='string'||v.note.length>2000)||v.title!==undefined&&(typeof v.title!=='string'||v.title.length>160))return false;
@@ -31,7 +32,7 @@ const cookie=(v,maxAge=1800)=>`${COOKIE}=${v}; Path=/; Secure; HttpOnly; SameSit
 function tokenOf(req){const entries=(req.headers.get('Cookie')||'').split(';').map(v=>v.trim()).filter(v=>v.startsWith(COOKIE+'='));return entries.length===1&&ticket(entries[0].slice(COOKIE.length+1))?entries[0].slice(COOKIE.length+1):null;}
 const blocked=()=>new Response('<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SNAPTVNOW · Acceso protegido</title><h1>Panel admin reseller protegido</h1><p>Entra desde el administrador principal y pulsa Panel admin reseller.</p><a href="https://app.snaptvnow.com/admin.html">Abrir administrador principal</a></html>',{status:403,headers:{...headers,'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':csp}});
 export const matchesOwnerPortal=req=>{const u=new URL(req.url);return u.origin==='https://api.snaptvnow.com'&&(u.pathname===PREFIX||u.pathname.startsWith(PREFIX+'/'));};
-export function createOwnerPortal({getConfig,fetcher=fetch,supportCall}){return async(req,env,ctx)=>{
+export function createOwnerPortal({getConfig,fetcher=fetch,supportCall,refreshLive}){return async(req,env,ctx)=>{
  const u=new URL(req.url),path=u.pathname.slice(PREFIX.length)||'/',isEntry=path==='/enter'||path==='/security/enter';if(!matchesOwnerPortal(req))return json({error:'owner_origin'},403);
  if(req.method==='GET'&&['/assets/panel.js','/assets/panel.css','/assets/favicon.svg','/assets/gateway-rotation.js'].includes(path))return new Response(path==='/assets/gateway-rotation.js'?ROTATION_SCRIPT:path.endsWith('.js')?PORTAL_SCRIPT:path.endsWith('.css')?PORTAL_CSS:PORTAL_ICON,{headers:{...headers,'Content-Type':path.endsWith('.js')?'text/javascript; charset=utf-8':path.endsWith('.css')?'text/css; charset=utf-8':'image/svg+xml; charset=utf-8'}});
  if(!['/','/enter','/security/enter','/api/panel','/api/client-support','/api/portal/logout','/security/gateway-rotation'].includes(path))return json({error:'owner_route'},404);
@@ -76,6 +77,28 @@ export function createOwnerPortal({getConfig,fetcher=fetch,supportCall}){return 
     if(supported.status===404&&view?.error==='not_found')return supportFailure('support_initializing',503,'upstream_http',undefined,{'Retry-After':'10'});
     const code=supportErrors.get(view?.error)===supported.status?view.error:'support_unavailable';
     return supportFailure(code,supportErrors.get(code)||503,'upstream_http');
+   }
+   if(supportInput.action==='client-support-repair-live'||supportInput.action==='client-support-switch-live'){
+    const validStates=supportInput.action==='client-support-repair-live'?['requested','inactive']:['queued','unavailable','automatic','inactive'];
+    if(view?.ok!==true||!validStates.includes(view.state))return supportFailure('support_invalid_response',503,'invalid_response');
+    if(view.state==='requested'){
+     const sample=view.previous;
+     const history=Number.isSafeInteger(sample?.at)&&sample.at>Date.now()-48*3600000&&sample.at<=Date.now()+5000&&
+      Number.isSafeInteger(sample.items)&&sample.items>0&&sample.items<=1000000&&typeof sample.traffic==='boolean'?
+       {previous:{at:sample.at,items:sample.items,traffic:sample.traffic}}:{};
+     // Only the verified owner can initiate provider traffic. Never treat a
+     // retained list, an empty category match or an outage as a new download.
+     try{
+      const catalog=refreshLive(env,ctx);
+      const [categories,channels]=await Promise.all(['get_live_categories','get_live_streams'].map(
+       action=>catalog(action,undefined,{}, {fresh:true,requireComplete:true})));
+      const folders=new Set(categories.filter(r=>r._server&&r.category_id!=null).map(r=>JSON.stringify([r._server,String(r.category_id)])));
+      const matched=channels.some(r=>Number(r.stream_id)>0&&folders.has(JSON.stringify([r._server,String(r.category_id)])));
+      if(matched)return json({ok:true,state:'refreshed',...history});
+     }catch{}
+     return json({ok:true,state:'pending',...history});
+    }
+    return json({ok:true,state:view.state});
    }
    if(supportInput.action!=='client-support-incident-save'&&!validSupportReply(view,customer.username))return supportFailure('support_invalid_response',503,'invalid_response');
    return json(view,supported.status);

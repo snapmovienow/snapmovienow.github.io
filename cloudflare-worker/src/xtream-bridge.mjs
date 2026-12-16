@@ -57,7 +57,11 @@ export function createXtreamBridge(deps) {
       return {user,session,username:user.username,connections:count.connections};
     });
     const catalogCost=new URL(req.url).searchParams.get('action')==='get_vod_info'?trace?.movieCatalog('vod_info'):null;
-    const rawCatalog = createProviderCatalog(deps, env, ctx,{catalogCost}),catalog=(...args)=>{if(args[0]==='get_series_info')trace?.identify('series',playbackMonitorClient(req)?'android':'other');if(args[0]==='get_vod_info')trace?.identify('movie',playbackMonitorClient(req)?'android':'other');return timed(trace,'catalog',()=>rawCatalog(...args))};
+    const rawCatalog = createProviderCatalog(deps, env, ctx,{catalogCost}),catalog=(...args)=>{if(args[0]==='get_series_info')trace?.identify('series',playbackMonitorClient(req)?'android':'other');if(args[0]==='get_vod_info')trace?.identify('movie',playbackMonitorClient(req)?'android':'other');
+      if(supportUser?.liveCatalogCompatibility===true&&supportUser.liveRefreshAt&&['get_live_categories','get_live_streams'].includes(args[0])){
+        args[3]={...args[3],refreshAfter:supportUser.liveRefreshAt};
+      }
+      return timed(trace,'catalog',()=>rawCatalog(...args))};
     const register = async entries => {
       const ids=[];
       for(let offset=0;offset<entries.length;offset+=5000){
@@ -68,6 +72,7 @@ export function createXtreamBridge(deps) {
       return ids;
     };
     const resolve = async id => (await deps.registry(env,'/xtream-resolve',{id})).json();
+    const selectionStarted=Date.now();
     const playSource = async (request, session, originalItem,options={}) => {
       let item=originalItem;
       const nextVariant=options.noVariants?async()=>null:createLiveVariantFallback(rawCatalog,originalItem,session.permissions);
@@ -146,6 +151,7 @@ export function createXtreamBridge(deps) {
         }
         if(startup){const elapsed=Date.now()-signalAt;deferPlaybackReport(ctx,()=>reportLiveResult(deps.directory,env,mediaSession,allocation,true,elapsed,'signal',{evidence:initialMediaEvidence(response)}));}
         attachPlaybackActivity(activityTask,{env,ctx,directory:deps.directory,session:mediaSession,lease_id,mediaKey:mediaSession.mediaKey});
+        rememberPlaybackSelection(ctx,env,mediaSession,request,response,item,selectionStarted);
         // Native clients load this master once, then refresh the signed media
         // playlist directly. Refreshing /live on every segment used to repeat
         // account allocation and retry logic, interrupting a healthy session.
@@ -276,3 +282,20 @@ export function guardXtreamResponse(response, check, release, ctx, signal, expir
   return new Response(body,{status:response.status,statusText:response.statusText,headers:response.headers});
 }
 
+
+// Only initial, authenticated media GETs. Never persist a segment, probe,
+// provider URL, credential or a guessed position based on byte offsets.
+export function rememberPlaybackSelection(ctx,env,session,request,response,item,updatedAt){
+  if(!ctx?.waitUntil||!session.managed||!session.uid||session.client?.serviceCheck||
+     request.method!=='GET'||request.signal.aborted||!response.ok||!response.body)return;
+  const range=request.headers.get('range');
+  if(range&&!/^bytes=0-(?:|[0-9]{4,})$/i.test(range))return;
+  const type=item.type,key={live:'lastLive',movie:'lastMovie',series:'lastSeries'}[type];
+  const id=type==='series'?item.parentId:item.upstreamId;
+  if(!key||!id||!item.server||type==='series'&&!item.upstreamId)return;
+  const row={kind:'preference',key,type,id:String(id),server:item.server,updatedAt,
+    ...(type==='series'?{episodeId:String(item.upstreamId)}:{})};
+  // A history outage must never hold or fail a stream.
+  try{ctx.waitUntil(Promise.resolve().then(()=>accountProfile(env,session,'patch',[row]))
+    .then(reply=>reply.body?.cancel()).catch(()=>{}));}catch{}
+}

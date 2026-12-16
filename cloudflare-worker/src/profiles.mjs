@@ -5,6 +5,14 @@ function cleanPatch(p,now){
  const result={kind:p.kind,key:p.key,updatedAt:Math.min(p.updatedAt,now)};
  // Native clients before 1.0.32 also sent the content reference when finishing.
  const completed=p.kind==='progress'&&p.deleted===true&&(p.completed===true||p.type==='movie'&&safeId(p.id)||p.type==='series'&&safeId(p.episodeId));
+ // A DNS playback request can identify a title, but it is not a measured
+ // playback position. Keep it separate from checkpoints and completions.
+ if(p.kind==='preference'&&['lastLive','lastMovie','lastSeries'].includes(p.key)){
+  if(p.deleted===true)return {...result,deleted:true};
+  const type={lastLive:'live',lastMovie:'movie',lastSeries:'series'}[p.key];
+  if(p.type!==type||!safeId(p.id)||!safeId(p.server)||type==='series'&&!safeId(p.episodeId))return null;
+  return {...result,type,id:p.id,server:p.server,...(type==='series'?{episodeId:p.episodeId}:{})};
+ }
  if(p.kind==='preference'&&!['audio','subtitle'].includes(p.key))return null;
  if(p.deleted===true&&!completed)return {...result,deleted:true};
  if(p.kind==='preference'){

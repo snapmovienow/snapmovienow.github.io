@@ -102,6 +102,13 @@ function sourceLoads(lines,counts,normalOnly,normalAfter,now,server,health,media
  return totals;
 }
 
+export function manualLiveCandidate(lines,binding,counts,health,mediaKey,now){
+ const primary=binding&&{id:binding.provider_id,key:binding.provider_key};
+ const alternatives=lines.filter(line=>!sameProvider(line,primary)&&
+  !providerCandidateHealth(line,health,mediaKey,now).cooling);
+ return rankRotationCandidates(alternatives,{primary,lines,counts,health,mediaKey,now})[0];
+}
+
 export function rankRotationCandidates(candidates,{primary,lines=candidates,counts=new Map(),health={},mediaKey='',now=Date.now()}={}){
  if(!Array.isArray(candidates)||!validTime(now))return [];
  const available=candidates.filter(provider=>usable(provider,now)&&!providerCircuitState(health,provider.id,mediaKey,now).blocked&&!(health?.['account|'+provider.id]?.busyUntil>now)&&(!Number.isFinite(provider.maxConnections)||occupancy(provider,counts)<provider.maxConnections));

@@ -187,6 +187,18 @@ assert.deepEqual(await registerEntries([{...catalogEntry,ext:'mkv'}]),[firstId])
 assert.equal((await catalogCall('xtream-resolve',{id:firstId})).ext,'mkv','catalog edits still reach existing entries');
 assert.deepEqual(counterUse(),counterBeforeEdit);
 const channels = await (await api('get_live_streams')).json();
+{
+ const storage=objects.get('__smn_accounts_v1').state.storage;
+ const key='user:'+customer.username,original=await storage.get(key);
+ await storage.put(key,{...original,liveCatalogCompatibility:true});
+ try{
+  for(const device of [1,81]){
+   const compatible=await (await api('get_live_streams',{},device)).json();
+   assert.deepEqual(compatible,channels.map((row,index)=>({...row,num:row.num??index+1,
+    added:String(row.added??'0'),tv_archive:row.tv_archive??0,tv_archive_duration:row.tv_archive_duration??0,custom_sid:''})));
+  }
+ }finally{await storage.put(key,original);}
+}
 const series = await (await api('get_series')).json();
 const seriesCategories = await (await api('get_series_categories')).json();
 
@@ -365,8 +377,12 @@ const nativeRequest = new Request(`${origin}/movie/${customer.username}/${custom
 let deadline;
 try {
   const quick = await Promise.race([worker.fetch(nativeRequest, env, context), new Promise((_,reject) => {deadline=setTimeout(()=>reject(Error('playback_waited_for_pool_refresh')),2000)})]);
-  assert.equal(quick.status,200); assert.equal(background.length,4,'inventory refresh, validation lifetime, successful media reporting and timing persistence run without blocking playback'); assert.equal(await quick.text(),'data');
+  assert.equal(quick.status,200); assert.equal(background.length,5,'inventory refresh, validation lifetime, successful media reporting, account selection and timing persistence run without blocking playback'); assert.equal(await quick.text(),'data');
 } finally {clearTimeout(deadline); unblockRefresh(); await Promise.all(background); globalThis.fetch=savedFetch}
+
+const afterDNS=(await nativeProfile('profile_get')).data.records;
+assert.equal(afterDNS.find(r=>r.key==='lastMovie').id,watchMovie.smn_profile.id);
+assert.equal(afterDNS.find(r=>r.key===nativeMovie.key).time,nativeMovie.time,'selection alone cannot overwrite a measured position');
 
 // After the bounded validation cache expires, an upstream outage still fails closed.
 offset+=120001;failValidation=true;

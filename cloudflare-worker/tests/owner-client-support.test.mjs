@@ -23,11 +23,11 @@ class Store{
  async list(){assert.fail('support cannot enumerate business accounts');}
  transaction(operation){const pending=this.queue.then(async()=>{const before=structuredClone(this.values);this.db.exec('BEGIN');try{const value=await operation(this);this.db.exec('COMMIT');return value;}catch(e){this.values=before;this.db.exec('ROLLBACK');throw e;}});this.queue=pending.catch(()=>{});return pending;}
 }
-function harness(){
+function harness(refreshLive){
  const store=new Store(),authorizations=[],support=[];
  const requests=[],logs=[];let reply;
  let authorize=()=>Response.json({ok:true,actor:{id:'owner',role:'owner'},customer:{accountId,lineId,username:'Cliente01'}});
- const handle=createOwnerPortal({
+ const handle=createOwnerPortal({refreshLive,
   getConfig:async()=>({accountId:PORTAL_ACCOUNT,sourceOrigin:PORTAL_SOURCE,siteToken:'PRIVATE_SITE_TOKEN',gatewaySecret:'f'.repeat(64)}),
   fetcher:async(url,options)=>{assert.equal(url,PORTAL_SOURCE+'/api/owner-portal');assert.equal(options.redirect,'manual');assert.equal(options.headers.Cookie,undefined);const body=JSON.parse(options.body);authorizations.push(body);return authorize(body);},
   supportCall:async(env,body)=>{support.push(body);return reply?reply(body):accountsFetch({storage:store},env,new Request('https://private/accounts/client-support-portal',{method:'POST',body:JSON.stringify(body)}));}
@@ -37,6 +37,44 @@ function harness(){
 }
 async function result(response){return {status:response.status,data:await response.json(),headers:response.headers};}
 const payload=(action='client-support-read',extra={})=>({action,accountId,lineId,...extra});
+test('each scoped TV repair checks both fresh lists without resetting credentials or sessions',async()=>{
+ const calls=[];
+ const h=harness(()=>async (action,server,params,options)=>{
+  calls.push({action,options});
+  return [{_server:'ccf',category_id:7,stream_id:42}];
+ }),action='client-support-repair-live';
+ assert.equal((await h.request(payload(action,{page:1}))).status,400);
+ assert.equal((await h.request(payload('client-support-switch-live',{username:'other'}))).status,400);
+ assert.equal((await h.request(payload(action),{headers:{Cookie:''}})).status,401);
+ assert.equal(h.authorizations.length,0);
+ for(let attempt=0;attempt<2;attempt++){
+  const result=await h.request(payload(action));
+  assert.equal(result.status,200);
+  assert.deepEqual(await result.json(),{ok:true,state:'refreshed'});
+  assert.equal(calls.length,(attempt+1)*2);
+ }
+ assert.deepEqual(calls.map(r=>r.action),['get_live_categories','get_live_streams','get_live_categories','get_live_streams']);
+ assert.ok(calls.every(r=>r.options.fresh&&r.options.requireComplete));
+ const {liveRefreshAt,...updated}=await h.store.get('user:cliente01');
+ assert.ok(liveRefreshAt>0);
+ assert.deepEqual(updated,{...customer,liveCatalogCompatibility:true});
+ assert.equal((await h.store.get('security-audit')).length,2);
+ assert.equal((await h.request(payload('client-support-switch-live'))).status,200);
+ await h.store.put('user:cliente01',{...customer,permissions:{tv:false}});
+ assert.equal((await (await h.request(payload(action))).json()).state,'inactive');
+ assert.equal((await h.store.get('user:cliente01')).liveCatalogCompatibility,undefined);
+ await h.store.put('reseller-line:'+accountId+':'+lineId,{username:customer.username,revoked:true});
+ assert.equal((await h.request(payload(action))).status,403);
+ assert.equal((await h.request(payload('client-support-switch-live'))).status,403);
+ assert.equal(calls.length,4);
+});
+
+test('owner repair reports pending if the provider is down or categories and channels do not match',async()=>{
+ for(const catalog of [async()=>{throw Error('offline')},async()=>[],async action=>[{_server:action,category_id:7,stream_id:42}]]){
+  const h=harness(()=>catalog);
+  assert.deepEqual(await (await h.request(payload('client-support-repair-live'))).json(),{ok:true,state:'pending'});
+ }
+});
 const business=store=>JSON.stringify([...store.values].filter(([k])=>!k.startsWith('support:')));
 function safe(value){const text=JSON.stringify(value);for(const privateValue of ['PRIVATE_HASH','PRIVATE_SALT','PRIVATE_SITE_TOKEN',cookie,accountId,lineId])assert.ok(!text.includes(privateValue));}
 
@@ -126,4 +164,20 @@ test('a recreated customer cannot inherit the former UUID history through owner 
  const response=await result(await h.request());assert.equal(response.status,200);assert.equal(response.data.incidents.total,0);assert.equal(response.data.check.access,'suspended');assert.ok(response.data.lists.every(x=>x.status==='not_observed'));
  assert.equal((await h.request(payload('client-support-incident-save',{id:made.data.incident.id,status:'resolved',expectedRevision:1}))).status,404);
  for(const action of ['client-support-observe','reseller-apply','client-support-portal'])assert.equal((await clientSupportRoute(h.store,'/client-support-portal',payload(action,{confirmedUsername:'cliente01'}))).status,400);
+});
+
+test('repair reports only real full-list activity and subsequent TV traffic',async()=>{
+ const h=harness(()=>async()=>[{_server:'ccf',category_id:7,stream_id:42}]);
+ const now=Date.now();
+ const observe=async(selection,serviceCheck=false)=>clientSupportRoute(h.store,'/client-support-observe',{username:customer.username,uid:customer.id,version:customer.version,kind:'catalog',type:'live',access:'xtream',httpStatus:200,selection,requestId:crypto.randomUUID(),serviceCheck,itemCount:2222,at:now-5000,respondedAt:now-4000});
+ const run=async()=> (await h.request(payload('client-support-repair-live'))).json();
+ await observe('all',true);
+ assert.equal((await run()).previous,undefined);
+ await observe('category');
+ assert.equal((await run()).previous,undefined);
+ await observe('all');
+ assert.deepEqual((await run()).previous,{at:now-4000,items:2222,traffic:false});
+ h.store.db.exec('CREATE TABLE smn_client_history(account_id TEXT,line_id TEXT,username TEXT,kind TEXT,started_at INTEGER,last_seen_at INTEGER,data TEXT)');
+ h.store.db.prepare("INSERT INTO smn_client_history VALUES(?,?,?,'playback',?,?,?)").run(accountId,lineId,customer.username,now-3000,now-2000,JSON.stringify({type:'live',trafficObserved:true,title:'do not disclose'}));
+ assert.deepEqual(await run(),{ok:true,state:'refreshed',previous:{at:now-4000,items:2222,traffic:true}});
 });

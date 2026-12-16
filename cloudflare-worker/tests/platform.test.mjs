@@ -41,6 +41,28 @@ try{
  assert.equal((await alice('profile_patch',{patches:[{...patch,deleted:true,updatedAt:clock+1}]})).status,200);clock++;
  assert.equal((await alice('profile_patch',{patches:[patch]})).data.records[0].deleted,true,'stale devices cannot revive a deleted favorite');
  assert.equal((await alice('profile_patch',{patches:[{...patch,updatedAt:clock+99999999}]})).status,400);
+ // The second device has a separate session token. Nothing is copied from
+ // the browser's cookies, credentials or local storage.
+ const phone=await call({op:'auth',username:'alice',password:'customer-password-test'},{path:'/',origin:null});
+ assert.ok(phone.data.access_token);
+ const phoneCall=(op,b={})=>call({op,access_token:phone.data.access_token,...b},{path:'/',origin:null});
+ const recent={kind:'preference',key:'lastLive',type:'live',server:'ccf',id:'123',updatedAt:clock};
+ const checkpoint={kind:'progress',key:'series:ccf:42',type:'series',server:'ccf',id:'42',episodeId:'401',time:678,duration:2300,updatedAt:clock};
+ assert.equal((await alice('profile_patch',{username:'ALICE',patches:[{...recent,url:'secret',time:99},checkpoint]})).status,200);
+ const onPhone=(await phoneCall('profile_get')).data.records;
+ assert.deepEqual(onPhone.find(r=>r.key==='lastLive'),recent);
+ assert.deepEqual(onPhone.find(r=>r.key===checkpoint.key),checkpoint);
+ assert.equal((await phoneCall('profile_patch',{patches:[{...recent,type:'movie'}]})).status,400);
+ assert.equal((await phoneCall('profile_patch',{patches:[{...recent,id:'https://private'}]})).status,400);
+ assert.equal((await phoneCall('profile_patch',{patches:[{...recent,key:'lastSeries',type:'series'}]})).status,400);
+ assert.equal((await phoneCall('profile_patch',{username:'bob',patches:[recent]})).status,409);
+ assert.equal((await phoneCall('profile_get',{username:'bob'})).status,409);
+ const nextEpisode={...checkpoint,episodeId:'402',time:51,updatedAt:++clock};
+ assert.equal((await phoneCall('profile_patch',{patches:[nextEpisode]})).status,200);
+ const refreshed=await alice('profile_patch',{patches:[checkpoint]});
+ assert.deepEqual(refreshed.data.records.find(r=>r.key===checkpoint.key),nextEpisode);
+ const bobAfter=await call({op:'profile_get',access_token:bLogin.data.access_token},{path:'/',origin:null});
+ assert.deepEqual(bobAfter.data.records,[]);
  assert.equal((await admin('provider-save',{username:'service-test',password:'service-password'})).status,200);
  assert.equal((await alice('live_epg',{stream_id:123})).data.epg_listings[0].title,'UHJ1ZWJh');assert.equal((await alice('live_epg',{stream_id:999})).status,403,'adult guide is protected by the same catalog policy');
  const metric={type:'live',quality:'1080',server:'ccf',started:true,startupMs:2200,watchMs:30000,stallMs:3000,stalls:1,errors:0,decoded:600,dropped:2};

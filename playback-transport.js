@@ -91,7 +91,9 @@
     options.onPlayer?.(video,attempt);video.style.display='block';
     const Hls=await awaitStartup(options.loadHls||loadHls,signal,initializationDeadline);check();
     if(!Hls.isSupported()&&video.canPlayType('application/vnd.apple.mpegurl')){
-     options.onDiagnostics?.(null,attempt);video.src=url;await playWithTimeout(video,signal);
+     options.onDiagnostics?.(null,attempt);video.src=url;
+     if(type!=='live'&&resumeAt>5)video.currentTime=resumeAt;
+     await playWithTimeout(video,signal);
     }else{
      if(!Hls.isSupported())throw Error('hls_not_supported');
      const currentEngine=new Hls(hlsOptions(type));engine=currentEngine;
