@@ -48,6 +48,29 @@ async function getFragments() {
   }
 }
 
+// This release was installed as a precise patch to the live private Worker.
+// Do not replace it with the older public catalog snapshot when Pages publishes.
+// Only the exact runtime inputs and the verified 100% deployment qualify.
+// All normal quality gates, compilation and catalog validation still run.
+async function profileReleaseLive() {
+  if (process.env.WORKERS_CI !== '1') return false;
+  const inputs = {
+  'cloudflare-worker/data': 'c71de8e17765493e256e66d615dbf62319978de1',
+  'cloudflare-worker/package-lock.json': 'affd4a5d956ee76c0eef3837630c6bbed5430375',
+  'cloudflare-worker/src': 'c900aa8f7a0ad12ceee563ae8574f929e30e39ff',
+  'cloudflare-worker/wrangler.jsonc': '3edde4722bbbcd4868fce1b05dd38b04b55f3aa8'
+  };
+  for (const [file, sha] of Object.entries(inputs)) {
+    if (execFileSync('git', ['rev-parse', 'HEAD:' + file], {encoding: 'utf8'}).trim() !== sha) return false;
+  }
+  const {deployments} = await readApi('/scripts/' + manifest.worker + '/deployments');
+  const live = deployments.sort((a,b) => b.created_on.localeCompare(a.created_on))[0]?.versions;
+  if (live?.length !== 1 || live[0].percentage !== 100 || live[0].version_id !== 'da9f7910-82ec-44ce-8d84-473a9deca616') {
+    throw Error('The active Worker changed after the history rollout. Review the private version before replacing it.');
+  }
+  return true;
+}
+
 const rootDir = path.resolve('.wrangler');
 await mkdir(rootDir, {recursive: true});
 const temporary = await mkdtemp(path.join(rootDir, 'catalog-build-'));
@@ -76,6 +99,10 @@ try {
     if (name === 'index.js') continue;
     const [source, upload] = await Promise.all([readFile(path.join(entryDir, name)), readFile(path.join(check, name))]);
     if (!source.equals(upload)) throw Error('The upload changed a Worker module');
+  }
+  if (await profileReleaseLive()) {
+    await writeFile(path.join(entryDir, '.already-live'), 'verified\n', {flag: 'wx'});
+    console.log('Verified the live account history release. Skipping duplicate upload.');
   }
   await rm(ready, {force: true, recursive: true});
   await rename(entryDir, ready);
