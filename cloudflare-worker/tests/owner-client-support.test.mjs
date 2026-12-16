@@ -23,11 +23,11 @@ class Store{
  async list(){assert.fail('support cannot enumerate business accounts');}
  transaction(operation){const pending=this.queue.then(async()=>{const before=structuredClone(this.values);this.db.exec('BEGIN');try{const value=await operation(this);this.db.exec('COMMIT');return value;}catch(e){this.values=before;this.db.exec('ROLLBACK');throw e;}});this.queue=pending.catch(()=>{});return pending;}
 }
-function harness(){
+function harness(refreshLive){
  const store=new Store(),authorizations=[],support=[];
  const requests=[],logs=[];let reply;
  let authorize=()=>Response.json({ok:true,actor:{id:'owner',role:'owner'},customer:{accountId,lineId,username:'Cliente01'}});
- const handle=createOwnerPortal({
+ const handle=createOwnerPortal({refreshLive,
   getConfig:async()=>({accountId:PORTAL_ACCOUNT,sourceOrigin:PORTAL_SOURCE,siteToken:'PRIVATE_SITE_TOKEN',gatewaySecret:'f'.repeat(64)}),
   fetcher:async(url,options)=>{assert.equal(url,PORTAL_SOURCE+'/api/owner-portal');assert.equal(options.redirect,'manual');assert.equal(options.headers.Cookie,undefined);const body=JSON.parse(options.body);authorizations.push(body);return authorize(body);},
   supportCall:async(env,body)=>{support.push(body);return reply?reply(body):accountsFetch({storage:store},env,new Request('https://private/accounts/client-support-portal',{method:'POST',body:JSON.stringify(body)}));}
@@ -37,8 +37,12 @@ function harness(){
 }
 async function result(response){return {status:response.status,data:await response.json(),headers:response.headers};}
 const payload=(action='client-support-read',extra={})=>({action,accountId,lineId,...extra});
-test('TV repairs are owner-only, scoped, idempotent and do not reset credentials or sessions',async()=>{
- const h=harness(),action='client-support-repair-live';
+test('each scoped TV repair checks both fresh lists without resetting credentials or sessions',async()=>{
+ const calls=[];
+ const h=harness(()=>async (action,server,params,options)=>{
+  calls.push({action,options});
+  return [{_server:'ccf',category_id:7,stream_id:42}];
+ }),action='client-support-repair-live';
  assert.equal((await h.request(payload(action,{page:1}))).status,400);
  assert.equal((await h.request(payload('client-support-switch-live',{username:'other'}))).status,400);
  assert.equal((await h.request(payload(action),{headers:{Cookie:''}})).status,401);
@@ -46,10 +50,15 @@ test('TV repairs are owner-only, scoped, idempotent and do not reset credentials
  for(let attempt=0;attempt<2;attempt++){
   const result=await h.request(payload(action));
   assert.equal(result.status,200);
-  assert.deepEqual(await result.json(),{ok:true,state:'repaired'});
+  assert.deepEqual(await result.json(),{ok:true,state:'refreshed'});
+  assert.equal(calls.length,(attempt+1)*2);
  }
- assert.deepEqual(await h.store.get('user:cliente01'),{...customer,liveCatalogCompatibility:true});
- assert.equal((await h.store.get('security-audit')).length,1);
+ assert.deepEqual(calls.map(r=>r.action),['get_live_categories','get_live_streams','get_live_categories','get_live_streams']);
+ assert.ok(calls.every(r=>r.options.fresh&&r.options.requireComplete));
+ const {liveRefreshAt,...updated}=await h.store.get('user:cliente01');
+ assert.ok(liveRefreshAt>0);
+ assert.deepEqual(updated,{...customer,liveCatalogCompatibility:true});
+ assert.equal((await h.store.get('security-audit')).length,2);
  assert.equal((await h.request(payload('client-support-switch-live'))).status,200);
  await h.store.put('user:cliente01',{...customer,permissions:{tv:false}});
  assert.equal((await (await h.request(payload(action))).json()).state,'inactive');
@@ -57,6 +66,14 @@ test('TV repairs are owner-only, scoped, idempotent and do not reset credentials
  await h.store.put('reseller-line:'+accountId+':'+lineId,{username:customer.username,revoked:true});
  assert.equal((await h.request(payload(action))).status,403);
  assert.equal((await h.request(payload('client-support-switch-live'))).status,403);
+ assert.equal(calls.length,4);
+});
+
+test('owner repair reports pending if the provider is down or categories and channels do not match',async()=>{
+ for(const catalog of [async()=>{throw Error('offline')},async()=>[],async action=>[{_server:action,category_id:7,stream_id:42}]]){
+  const h=harness(()=>catalog);
+  assert.deepEqual(await (await h.request(payload('client-support-repair-live'))).json(),{ok:true,state:'pending'});
+ }
 });
 const business=store=>JSON.stringify([...store.values].filter(([k])=>!k.startsWith('support:')));
 function safe(value){const text=JSON.stringify(value);for(const privateValue of ['PRIVATE_HASH','PRIVATE_SALT','PRIVATE_SITE_TOKEN',cookie,accountId,lineId])assert.ok(!text.includes(privateValue));}

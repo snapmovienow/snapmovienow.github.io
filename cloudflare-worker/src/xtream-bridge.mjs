@@ -57,7 +57,11 @@ export function createXtreamBridge(deps) {
       return {user,session,username:user.username,connections:count.connections};
     });
     const catalogCost=new URL(req.url).searchParams.get('action')==='get_vod_info'?trace?.movieCatalog('vod_info'):null;
-    const rawCatalog = createProviderCatalog(deps, env, ctx,{catalogCost}),catalog=(...args)=>{if(args[0]==='get_series_info')trace?.identify('series',playbackMonitorClient(req)?'android':'other');if(args[0]==='get_vod_info')trace?.identify('movie',playbackMonitorClient(req)?'android':'other');return timed(trace,'catalog',()=>rawCatalog(...args))};
+    const rawCatalog = createProviderCatalog(deps, env, ctx,{catalogCost}),catalog=(...args)=>{if(args[0]==='get_series_info')trace?.identify('series',playbackMonitorClient(req)?'android':'other');if(args[0]==='get_vod_info')trace?.identify('movie',playbackMonitorClient(req)?'android':'other');
+      if(supportUser?.liveCatalogCompatibility===true&&supportUser.liveRefreshAt&&['get_live_categories','get_live_streams'].includes(args[0])){
+        args[3]={...args[3],refreshAfter:supportUser.liveRefreshAt};
+      }
+      return timed(trace,'catalog',()=>rawCatalog(...args))};
     const register = async entries => {
       const ids=[];
       for(let offset=0;offset<entries.length;offset+=5000){

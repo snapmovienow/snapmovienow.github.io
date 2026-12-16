@@ -32,7 +32,7 @@ const cookie=(v,maxAge=1800)=>`${COOKIE}=${v}; Path=/; Secure; HttpOnly; SameSit
 function tokenOf(req){const entries=(req.headers.get('Cookie')||'').split(';').map(v=>v.trim()).filter(v=>v.startsWith(COOKIE+'='));return entries.length===1&&ticket(entries[0].slice(COOKIE.length+1))?entries[0].slice(COOKIE.length+1):null;}
 const blocked=()=>new Response('<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SNAPTVNOW · Acceso protegido</title><h1>Panel admin reseller protegido</h1><p>Entra desde el administrador principal y pulsa Panel admin reseller.</p><a href="https://app.snaptvnow.com/admin.html">Abrir administrador principal</a></html>',{status:403,headers:{...headers,'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':csp}});
 export const matchesOwnerPortal=req=>{const u=new URL(req.url);return u.origin==='https://api.snaptvnow.com'&&(u.pathname===PREFIX||u.pathname.startsWith(PREFIX+'/'));};
-export function createOwnerPortal({getConfig,fetcher=fetch,supportCall}){return async(req,env,ctx)=>{
+export function createOwnerPortal({getConfig,fetcher=fetch,supportCall,refreshLive}){return async(req,env,ctx)=>{
  const u=new URL(req.url),path=u.pathname.slice(PREFIX.length)||'/',isEntry=path==='/enter'||path==='/security/enter';if(!matchesOwnerPortal(req))return json({error:'owner_origin'},403);
  if(req.method==='GET'&&['/assets/panel.js','/assets/panel.css','/assets/favicon.svg','/assets/gateway-rotation.js'].includes(path))return new Response(path==='/assets/gateway-rotation.js'?ROTATION_SCRIPT:path.endsWith('.js')?PORTAL_SCRIPT:path.endsWith('.css')?PORTAL_CSS:PORTAL_ICON,{headers:{...headers,'Content-Type':path.endsWith('.js')?'text/javascript; charset=utf-8':path.endsWith('.css')?'text/css; charset=utf-8':'image/svg+xml; charset=utf-8'}});
  if(!['/','/enter','/security/enter','/api/panel','/api/client-support','/api/portal/logout','/security/gateway-rotation'].includes(path))return json({error:'owner_route'},404);
@@ -79,8 +79,21 @@ export function createOwnerPortal({getConfig,fetcher=fetch,supportCall}){return 
     return supportFailure(code,supportErrors.get(code)||503,'upstream_http');
    }
    if(supportInput.action==='client-support-repair-live'||supportInput.action==='client-support-switch-live'){
-    const validStates=supportInput.action==='client-support-repair-live'?['repaired','inactive']:['queued','unavailable','automatic','inactive'];
+    const validStates=supportInput.action==='client-support-repair-live'?['requested','inactive']:['queued','unavailable','automatic','inactive'];
     if(view?.ok!==true||!validStates.includes(view.state))return supportFailure('support_invalid_response',503,'invalid_response');
+    if(view.state==='requested'){
+     // Only the verified owner can initiate provider traffic. Never treat a
+     // retained list, an empty category match or an outage as a new download.
+     try{
+      const catalog=refreshLive(env,ctx);
+      const [categories,channels]=await Promise.all(['get_live_categories','get_live_streams'].map(
+       action=>catalog(action,undefined,{}, {fresh:true,requireComplete:true})));
+      const folders=new Set(categories.filter(r=>r._server&&r.category_id!=null).map(r=>JSON.stringify([r._server,String(r.category_id)])));
+      const matched=channels.some(r=>Number(r.stream_id)>0&&folders.has(JSON.stringify([r._server,String(r.category_id)])));
+      if(matched)return json({ok:true,state:'refreshed'});
+     }catch{}
+     return json({ok:true,state:'pending'});
+    }
     return json({ok:true,state:view.state});
    }
    if(supportInput.action!=='client-support-incident-save'&&!validSupportReply(view,customer.username))return supportFailure('support_invalid_response',503,'invalid_response');

@@ -161,7 +161,7 @@ async function snapManagedCountryIndex(deps, input) {
   return snapRememberCountryIndex(raw, visible, mapped, snapPresentCategoryNames(action, complete), input.auth);
 }
 
-function snapProviderCountryRows(rows, state, selected) {
+function snapProviderCountryRows(rows, state, selected, repairedLive = false) {
   const out = [];
   for (const row of rows) {
     const toPublic = id => state.publicIds.get(snapFolderKey(row._server, id));
@@ -171,7 +171,10 @@ function snapProviderCountryRows(rows, state, selected) {
     if (selected && primary !== selected && !extra?.some(id => country(id) === selected)) continue;
     // mapList already translates the primary category. Its optional category_ids
     // array comes from the provider and needs the same public ID namespace.
-    if (extra && (primary || extra.some(country))) {
+    if (extra && repairedLive) {
+      const visible = [row.category_id, ...extra].map(toPublic).filter(Boolean);
+      out.push({...row, category_ids: [...new Set(visible)]});
+    } else if (extra && (primary || extra.some(country))) {
       out.push({ ...row, category_ids: extra.map(id => toPublic(id) ?? id) });
     } else out.push(row);
   }
@@ -374,7 +377,9 @@ export async function handleXtream(req, deps) {
     if (auth.user.permissions.adults === false && !await deps.adultPolicy.allowed(record)) return deps.json({epg_listings: []});
     return deps.json(await deps.catalog(action, record.server, {stream_id: record.upstreamId, limit: String(Math.min(100, Math.max(1, Number(params.get('limit')) || 10)))}));
   }
-  const categoryId = params.get("category_id");
+  const repairedLive = action === 'get_live_streams' && auth.user.liveCatalogCompatibility === true;
+  const filterId = params.get('category_id');
+  const categoryId = repairedLive && /^(?:0|-1|all)$/i.test(filterId?.trim() || '') ? null : filterId;
   const raw = await deps.catalog(action);
   if (!Array.isArray(raw)) throw Error("invalid_catalog");
   let rows = auth.user.permissions.adults === false ? await deps.adultPolicy.filter(action, raw) : raw;
@@ -383,10 +388,22 @@ export async function handleXtream(req, deps) {
   const country = categoryId && liveState?.plan.get(snapFolderKey("", categoryId));
   if (categoryId && !country && !spec[1].endsWith("_category")) {
     const category = await deps.resolve(categoryId);
-    rows = !category || category.kind !== categoryKind(spec[1]) ? [] : rows.filter((row5) => row5._server === category.server && String(row5.category_id) === category.upstreamId);
+    if (repairedLive && category?.kind === 'live_category' && liveState) {
+      // Remap secondary memberships only within the same visible provider.
+      const visibleId = liveState.publicIds.get(snapFolderKey(category.server, category.upstreamId));
+      rows = rows.flatMap(row => {
+        if (row._server !== category.server) return [];
+        if (String(row.category_id) === category.upstreamId) return [row];
+        if (visibleId !== String(categoryId) || !Array.isArray(row.category_ids) ||
+            !row.category_ids.some(id => String(id) === category.upstreamId)) return [];
+        return [{...row, category_id: category.upstreamId, category_ids: [row.category_id, ...row.category_ids]}];
+      });
+    } else {
+      rows = !category || category.kind !== categoryKind(spec[1]) ? [] : rows.filter((row5) => row5._server === category.server && String(row5.category_id) === category.upstreamId);
+    }
   }
   if (liveState) {
-    rows = snapProviderCountryRows(rows, liveState, country);
+    rows = snapProviderCountryRows(rows, liveState, country, repairedLive);
   }
   const mapped = await mapList(rows, spec[1], auth, deps, url.origin);
   const completed = await snapCatalogExtras(deps, { ...input, rows: mapped, categoryId: country ? null : categoryId });
@@ -396,13 +413,13 @@ export async function handleXtream(req, deps) {
     return deps.json(snapCountryCategories(named, state.plan));
   }
   const result = liveState ? snapCountryChannels(named, liveState.plan, country) : named;
-  if (action === 'get_live_streams' && auth.user.liveCatalogCompatibility === true) {
+  if (repairedLive) {
     return deps.json(result.map((row, index) => ({
       ...row,
-      num: row.num ?? index + 1,
+      num: index + 1,
       added: String(row.added ?? '0'),
-      tv_archive: row.tv_archive ?? 0,
-      tv_archive_duration: row.tv_archive_duration ?? 0,
+      tv_archive: Number(row.tv_archive) === 1 ? 1 : 0,
+      tv_archive_duration: Number.isInteger(Number(row.tv_archive_duration)) && Number(row.tv_archive_duration) >= 0 && Number(row.tv_archive_duration) <= 2147483647 ? Number(row.tv_archive_duration) : 0,
       custom_sid: ''
     })));
   }

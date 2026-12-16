@@ -184,11 +184,11 @@ async function ownerLiveAction(tx,user,action,leases,now){
  const reply=state=>Response.json({ok:true,state});
  if(user.status!=='active'||user.expiresAt&&user.expiresAt<=now||!contentPermissions(user.permissions).tv)return reply('inactive');
  if(action==='client-support-repair-live'){
-  if(user.liveCatalogCompatibility!==true){
-   await tx.put('user:'+user.username.toLowerCase(),{...user,liveCatalogCompatibility:true});
-   await writeAudit(tx,'owner','live_catalog_repaired',user.username);
-  }
-  return reply('repaired');
+  // Every authorized press invalidates older live snapshots for this line.
+  // Do not bump the login version or disturb a player on another device.
+  await tx.put('user:'+user.username.toLowerCase(),{...user,liveCatalogCompatibility:true,liveRefreshAt:now});
+  await writeAudit(tx,'owner','live_refresh_requested',user.username);
+  return reply('requested');
  }
  const key=assignmentKey(user.id);
  const profile=await tx.get(key);

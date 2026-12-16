@@ -158,9 +158,25 @@ export async function accountsFetch(state,env,req){
  if(p==='/xtream-count')return answer({connections:await leases.count({uid:b.uid})});
  if(p==='/xtream-login'){
   const username=normal(b.username),u=await store.get('user:'+username),key='xtream-auth:'+username+':'+b.authKey;
-  const cached=await store.get(key);if(cached&&cached.until>Date.now()&&alive(u)&&u.id===cached.uid&&u.version===cached.version){await safelyRecord(()=>recordCustomerActivity(store,u.id,Date.now(),b.connection));return answer({...publicUser(u),version:u.version,liveCatalogCompatibility:u.liveCatalogCompatibility===true});}
+  const authenticated=async record=>{
+   // Upgrade a previous button press once, after normal authentication. Never
+   // restore an old user record over a concurrent edit or revocation.
+   if(record.liveCatalogCompatibility===true&&!record.liveRefreshAt){
+    record=await store.transaction(async tx=>{
+     const next=await tx.get('user:'+username);
+     if(!alive(next)||next.id!==record.id||next.version!==record.version)return null;
+     if(next.liveCatalogCompatibility!==true||next.liveRefreshAt)return next;
+     const updated={...next,liveRefreshAt:Date.now()};
+     await tx.put('user:'+username,updated);
+     return updated;
+    });
+    if(!record)return answer({error:'invalid_credentials'},401);
+   }
+   return answer({...publicUser(record),version:record.version,liveCatalogCompatibility:record.liveCatalogCompatibility===true,liveRefreshAt:record.liveRefreshAt});
+  };
+  const cached=await store.get(key);if(cached&&cached.until>Date.now()&&alive(u)&&u.id===cached.uid&&u.version===cached.version){await safelyRecord(()=>recordCustomerActivity(store,u.id,Date.now(),b.connection));return authenticated(u);}
   const r=await accountsFetch(state,env,new Request('https://private/accounts/login',{method:'POST',body:JSON.stringify(b)}));if(!r.ok)return r;
-  const user=await r.json(),current=await store.get('user:'+username);if(!alive(current)||current.version!==user.version)return answer({error:'invalid_credentials'},401);await store.put(key,{uid:user.id,version:user.version,until:Date.now()+15*60000});return answer({...publicUser(current),version:user.version,liveCatalogCompatibility:current.liveCatalogCompatibility===true});
+  const user=await r.json(),current=await store.get('user:'+username);if(!alive(current)||current.version!==user.version)return answer({error:'invalid_credentials'},401);await store.put(key,{uid:user.id,version:user.version,until:Date.now()+15*60000});return authenticated(current);
  }
  if(p==='/status')return answer({configured:!!(await store.get('admin')),setupAvailable:!!env.ADMIN_SETUP_SECRET});
  if(p==='/setup'){
