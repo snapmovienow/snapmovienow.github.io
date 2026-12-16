@@ -58,6 +58,17 @@ function snapFolderKey(server, id) {
 }
 
 function snapCountryPlan(categories) {
+  const plan = snapCountryGroups(categories);
+  plan.eventPpvFolders = new Set();
+  for (const row of categories) {
+    const name = typeof row?.category_name === "string" ? row.category_name.trim().toUpperCase() : "";
+    if (name === "EVENTOS PPV" && row.category_id != null) {
+      plan.eventPpvFolders.add(snapFolderKey(row._server, row.category_id));
+    }
+  }
+  return plan;
+}
+function snapCountryGroups(categories) {
   const groups = new Map(), members = new Map();
   for (const row of categories) {
     const label = snapCountryLabel(row?.category_name);
@@ -87,7 +98,33 @@ function snapCountryCategories(rows, plan) {
   return out;
 }
 
+let snapPpvCheckRecorded = false;
+function snapVisibleEventPpv(rows, plan) {
+  if (!plan?.eventPpvFolders?.size) return rows;
+  const check = !snapPpvCheckRecorded && Date.now() < Date.UTC(2026, 11, 17, 0);
+  let hiddenMask = 0, keptMask = 0, removed = 0;
+  const visible = rows.filter(row => {
+    if (typeof row?.name !== "string" || !plan.eventPpvFolders.has(snapFolderKey(row._server, row.category_id))) return true;
+    const promo = /^\s*PPV\s+([123])\s*[-‐‑‒–—−]\s*Promoci[oó]n/iu.exec(row.name);
+    if (promo) {
+      removed++;
+      if (check) hiddenMask |= 1 << (Number(promo[1]) - 1);
+      return false;
+    }
+    if (check) {
+      const control = /^\s*PPV\s+([456])\s*[-‐‑‒–—−]/iu.exec(row.name);
+      if (control) keptMask |= 1 << (Number(control[1]) - 4);
+    }
+    return true;
+  });
+  if (check && hiddenMask === 7 && keptMask === 7) {
+    snapPpvCheckRecorded = true;
+    console.info({event:"snap_eventos_ppv_filter_check", hiddenMask, keptMask, removed, before:rows.length, after:visible.length});
+  }
+  return removed ? visible : rows;
+}
 function snapCountryChannels(rows, plan, selected) {
+  rows = snapVisibleEventPpv(rows, plan);
   if (!plan?.size) return rows;
   const result = [];
   for (const row of rows) {
