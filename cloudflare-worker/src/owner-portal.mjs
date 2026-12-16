@@ -82,6 +82,10 @@ export function createOwnerPortal({getConfig,fetcher=fetch,supportCall,refreshLi
     const validStates=supportInput.action==='client-support-repair-live'?['requested','inactive']:['queued','unavailable','automatic','inactive'];
     if(view?.ok!==true||!validStates.includes(view.state))return supportFailure('support_invalid_response',503,'invalid_response');
     if(view.state==='requested'){
+     const sample=view.previous;
+     const history=Number.isSafeInteger(sample?.at)&&sample.at>Date.now()-48*3600000&&sample.at<=Date.now()+5000&&
+      Number.isSafeInteger(sample.items)&&sample.items>0&&sample.items<=1000000&&typeof sample.traffic==='boolean'?
+       {previous:{at:sample.at,items:sample.items,traffic:sample.traffic}}:{};
      // Only the verified owner can initiate provider traffic. Never treat a
      // retained list, an empty category match or an outage as a new download.
      try{
@@ -90,9 +94,9 @@ export function createOwnerPortal({getConfig,fetcher=fetch,supportCall,refreshLi
        action=>catalog(action,undefined,{}, {fresh:true,requireComplete:true})));
       const folders=new Set(categories.filter(r=>r._server&&r.category_id!=null).map(r=>JSON.stringify([r._server,String(r.category_id)])));
       const matched=channels.some(r=>Number(r.stream_id)>0&&folders.has(JSON.stringify([r._server,String(r.category_id)])));
-      if(matched)return json({ok:true,state:'refreshed'});
+      if(matched)return json({ok:true,state:'refreshed',...history});
      }catch{}
-     return json({ok:true,state:'pending'});
+     return json({ok:true,state:'pending',...history});
     }
     return json({ok:true,state:view.state});
    }

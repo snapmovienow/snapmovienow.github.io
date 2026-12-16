@@ -382,6 +382,12 @@ export async function handleXtream(req, deps) {
   const categoryId = repairedLive && /^(?:0|-1|all)$/i.test(filterId?.trim() || '') ? null : filterId;
   const raw = await deps.catalog(action);
   if (!Array.isArray(raw)) throw Error("invalid_catalog");
+  // FTG replaces the local TV table on a 200 with an empty array. Treat a
+  // cold, empty full feed as temporary, even if local extras could mask it.
+  // Disabled permissions and individual empty folders keep their normal reply.
+  const protectLive = auth.user.liveCatalogCompatibility === true &&
+    (action === "get_live_categories" || (repairedLive && !categoryId));
+  if (protectLive && !raw.length) return deps.json({error:'upstream_unavailable'}, 503);
   let rows = auth.user.permissions.adults === false ? await deps.adultPolicy.filter(action, raw) : raw;
   const input = { action, auth, base: url.origin, categoryId, catalog: deps.catalog, register: deps.register, adultPolicy: deps.adultPolicy };
   const liveState = action === "get_live_streams" ? await snapManagedCountryIndex(deps, input) : null;
@@ -408,6 +414,7 @@ export async function handleXtream(req, deps) {
   const mapped = await mapList(rows, spec[1], auth, deps, url.origin);
   const completed = await snapCatalogExtras(deps, { ...input, rows: mapped, categoryId: country ? null : categoryId });
   const named = snapPresentCategoryNames(action, completed);
+  if (protectLive && !named.length && rows.length) return deps.json({error:"upstream_unavailable"}, 503);
   if (action === "get_live_categories") {
     const state = snapRememberCountryIndex(raw, rows, mapped, named, auth);
     return deps.json(snapCountryCategories(named, state.plan));

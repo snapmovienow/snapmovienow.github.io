@@ -165,3 +165,19 @@ test('a recreated customer cannot inherit the former UUID history through owner 
  assert.equal((await h.request(payload('client-support-incident-save',{id:made.data.incident.id,status:'resolved',expectedRevision:1}))).status,404);
  for(const action of ['client-support-observe','reseller-apply','client-support-portal'])assert.equal((await clientSupportRoute(h.store,'/client-support-portal',payload(action,{confirmedUsername:'cliente01'}))).status,400);
 });
+
+test('repair reports only real full-list activity and subsequent TV traffic',async()=>{
+ const h=harness(()=>async()=>[{_server:'ccf',category_id:7,stream_id:42}]);
+ const now=Date.now();
+ const observe=async(selection,serviceCheck=false)=>clientSupportRoute(h.store,'/client-support-observe',{username:customer.username,uid:customer.id,version:customer.version,kind:'catalog',type:'live',access:'xtream',httpStatus:200,selection,requestId:crypto.randomUUID(),serviceCheck,itemCount:2222,at:now-5000,respondedAt:now-4000});
+ const run=async()=> (await h.request(payload('client-support-repair-live'))).json();
+ await observe('all',true);
+ assert.equal((await run()).previous,undefined);
+ await observe('category');
+ assert.equal((await run()).previous,undefined);
+ await observe('all');
+ assert.deepEqual((await run()).previous,{at:now-4000,items:2222,traffic:false});
+ h.store.db.exec('CREATE TABLE smn_client_history(account_id TEXT,line_id TEXT,username TEXT,kind TEXT,started_at INTEGER,last_seen_at INTEGER,data TEXT)');
+ h.store.db.prepare("INSERT INTO smn_client_history VALUES(?,?,?,'playback',?,?,?)").run(accountId,lineId,customer.username,now-3000,now-2000,JSON.stringify({type:'live',trafficObserved:true,title:'do not disclose'}));
+ assert.deepEqual(await run(),{ok:true,state:'refreshed',previous:{at:now-4000,items:2222,traffic:true}});
+});

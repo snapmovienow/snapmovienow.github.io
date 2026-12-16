@@ -104,3 +104,25 @@ test('repairs leave the shared catalog and ordinary users untouched', async () =
   }
   assert.deepEqual(raw, original);
 });
+
+test('FTG keeps its previous table when the full upstream list is empty', async () => {
+  for (const action of ['get_live_categories','get_live_streams']) {
+    const {deps,raw} = fixture();
+    raw[action] = [];
+    async function call(repair, tv, filter = '') {
+      const user = {username:'tester',permissions:{tv,adults:true},liveCatalogCompatibility:repair};
+      const req = new Request('https://example.test/player_api.php?username=tester&password=fixture&action='+action+filter);
+      return handleXtream(req,{...deps, json:(body,status)=>Response.json(body,{status}),authenticate:async()=>({username:'tester',user})});
+    }
+    assert.equal((await call(true,true)).status,503);
+    if (action==='get_live_streams') {
+      assert.equal((await call(true,true,'&category_id=0')).status,503);
+      assert.equal((await call(true,true,'&category_id=9999')).status,200);
+    }
+    for(const [repair,tv] of [[true,false],[false,true]]){
+      const r=await call(repair,tv);
+      assert.equal(r.status,200);
+      assert.deepEqual(await r.json(),[]);
+    }
+  }
+});

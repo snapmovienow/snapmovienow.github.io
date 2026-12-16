@@ -22,7 +22,18 @@ export function OwnerLiveMenu({react, request, line, disabled, RepairIcon, Switc
         inactive: 'Comprueba la vigencia de la línea y su permiso de TV en vivo.'
       };
       if (!result?.ok || !Object.hasOwn(messages, result.state)) throw Error('invalid_response');
-      setNotice({message: messages[result.state], warning: ['unavailable','inactive','pending'].includes(result.state)});
+      let message = messages[result.state];
+      if (action === 'client-support-repair-live' && result.state !== 'inactive') {
+        const last = result.previous;
+        if (last?.at && last.items > 0) {
+          const when = new Date(last.at).toLocaleString('es', {day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
+          message += ' Antes de este intento, la app pidió la lista el ' + when + ' y el servidor respondió con ' + last.items + ' canales. ' +
+            (last.traffic ? 'Se registró tráfico de TV después.' : 'Sin tráfico de TV confirmado después.');
+        } else {
+          message += ' La última consulta registrada no confirma una lista completa en las últimas 48 horas.';
+        }
+      }
+      setNotice({message, warning: ['unavailable','inactive','pending'].includes(result.state)});
     } catch (error) {
       const message = error.status === 401 ? 'La sesión venció. Vuelve a entrar desde el administrador.' :
         'No se pudo confirmar la operación. Comprueba que la línea esté sincronizada.';

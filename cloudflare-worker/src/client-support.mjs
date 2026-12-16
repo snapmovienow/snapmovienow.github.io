@@ -9,6 +9,7 @@ import {openLeaseStore} from './lease-store.mjs';
 import {assignmentKey} from './provider-assignment.mjs';
 import {manualLiveCandidate} from './provider-rotation.mjs';
 import {writeAudit} from './security.mjs';
+import {liveRepairHealth} from './reseller-integrity.mjs';
 
 const DAY=86400000,RETENTION=30*DAY,INCIDENT_LIMIT=100,RECEIPT_LIMIT=128,RECEIPT_AGE=30*60000,SOURCE_RECENT=5*60000;
 const TYPES=['live','movie','series'],STATES=['open','investigating','fixed_pending','resolved'];
@@ -180,7 +181,7 @@ async function saveManualIncident(store,sql,user,b,now){
  return answer({ok:true,incident:projectIncident(incident,now)});
 }
 
-async function ownerLiveAction(tx,user,action,leases,now){
+async function ownerLiveAction(tx,user,action,leases,now,sql){
  const reply=state=>Response.json({ok:true,state});
  if(user.status!=='active'||user.expiresAt&&user.expiresAt<=now||!contentPermissions(user.permissions).tv)return reply('inactive');
  if(action==='client-support-repair-live'){
@@ -188,7 +189,12 @@ async function ownerLiveAction(tx,user,action,leases,now){
   // Do not bump the login version or disturb a player on another device.
   await tx.put('user:'+user.username.toLowerCase(),{...user,liveCatalogCompatibility:true,liveRefreshAt:now});
   await writeAudit(tx,'owner','live_refresh_requested',user.username);
-  return reply('requested');
+  // Report only app activity recorded before this request. A provider refresh
+  // cannot establish that a particular player imported the list or decoded video.
+  const {list,play}=liveRepairHealth(sql,user,now);
+  const received=list?.full&&list.http===200&&list.items>0&&list.respondedAt;
+  const traffic=!!received&&play?.traffic===true&&play.at>=list.respondedAt;
+  return answer({ok:true,state:'requested',...(received?{previous:{at:list.respondedAt,items:list.items,traffic}}:{})});
  }
  const key=assignmentKey(user.id);
  const profile=await tx.get(key);
@@ -230,7 +236,7 @@ export async function clientSupportRoute(store,path,b,{sql=store.sql,now=Date.no
    }
    const user=await tx.get('user:'+username);if(!user||!validId(user.id))return fail(portal?'support_scope':'support_not_found',portal?403:404);
    if(portal&&(normal(user.username)!==username||user.resellerBridge?.accountId!==b.accountId||user.resellerBridge.lineId!==b.lineId))return fail('support_scope',403);
-   if(liveAction)return ownerLiveAction(tx,user,b.action,liveLeases,now);
+   if(liveAction)return ownerLiveAction(tx,user,b.action,liveLeases,now,sql);
    if(operation==='/client-support-observe'){
     const error=validateObservation(b,user,now);if(error)return fail(error,error==='support_scope'?403:400);
     if(b.serviceCheck===true)return answer({ok:true,ignored:true});
