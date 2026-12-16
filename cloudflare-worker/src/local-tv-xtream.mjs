@@ -64,7 +64,7 @@ export function createLocalTvXtream({read,prepare,media},env,ctx){
    const streamIds=await register(selected.map(entry=>({kind:'live',server:LOCAL_TV_SERVER,upstreamId:entry.upstreamId,ext:'m3u8',activity:{title:savedChannel(channels,entry.channel).name}})));
    const combined=rows.slice();
    selected.forEach((entry,index)=>{
-    const row=savedChannel(channels,entry.channel),item={num:rows.length+index+1,name:row.name,stream_type:'live',stream_id:streamIds[index],stream_icon:row.poster?.startsWith('/')?base+row.poster:row.poster||'',epg_channel_id:'',added:String(Math.floor((row.createdAt||0)/1000)),category_id:categoryIds.get(entry.category),custom_sid:'',tv_archive:0,tv_archive_duration:0,container_extension:'m3u8',direct_source:base+'/live/'+encodeURIComponent(auth.username)+'/'+encodeURIComponent(auth.password)+'/'+streamIds[index]+'.m3u8'};
+    const row=savedChannel(channels,entry.channel),item={num:rows.length+index+1,name:row.name,stream_type:'live',stream_id:streamIds[index],smn_profile:{type:'live',server:LOCAL_TV_SERVER,id:String(entry.upstreamId)},stream_icon:row.poster?.startsWith('/')?base+row.poster:row.poster||'',epg_channel_id:'',added:String(Math.floor((row.createdAt||0)/1000)),category_id:categoryIds.get(entry.category),custom_sid:'',tv_archive:0,tv_archive_duration:0,container_extension:'m3u8',direct_source:base+'/live/'+encodeURIComponent(auth.username)+'/'+encodeURIComponent(auth.password)+'/'+streamIds[index]+'.m3u8'};
     // Place the requested alternative immediately after the final existing
     // Willax in Peru. Provider objects, ordinals and numeric identities remain
     // unchanged; array position controls this addition's presentation order.

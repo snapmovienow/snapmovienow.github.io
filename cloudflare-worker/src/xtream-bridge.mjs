@@ -54,7 +54,16 @@ export function createXtreamBridge(deps) {
       const url=new URL(req.url),needsCount=url.pathname==='/player_api.php'&&!(action??url.searchParams.get('action'));
       const count = needsCount?await (await privateCall('/xtream-count',{uid:user.id})).json():{connections:0};
       supportUser=user;
-      return {user,session,username:user.username,connections:count.connections};
+      const onLocalSelection = (response, item, service) => {
+        const remember = current => rememberPlaybackSelection(ctx,env,session,req,response,current,selectionStarted);
+        if (!service?.progressReference) return remember(item);
+        // Local episodes use the account catalog's ID, not the registry number.
+        ctx?.waitUntil?.(Promise.resolve().then(()=>service.progressReference(item,{user,session})).then(ref=>{
+          if (ref) remember({type:'series',server:ref.server,parentId:ref.id,upstreamId:ref.episodeId});
+        }).catch(()=>{}));
+      };
+      return {user,session,username:user.username,connections:count.connections,
+        serviceCheck:requestConnectionClient(req).serviceCheck === true,onLocalSelection};
     });
     const catalogCost=new URL(req.url).searchParams.get('action')==='get_vod_info'?trace?.movieCatalog('vod_info'):null;
     const rawCatalog = createProviderCatalog(deps, env, ctx,{catalogCost}),catalog=(...args)=>{if(args[0]==='get_series_info')trace?.identify('series',playbackMonitorClient(req)?'android':'other');if(args[0]==='get_vod_info')trace?.identify('movie',playbackMonitorClient(req)?'android':'other');

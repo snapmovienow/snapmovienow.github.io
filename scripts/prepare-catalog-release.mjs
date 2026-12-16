@@ -48,7 +48,7 @@ async function getFragments() {
   }
 }
 
-// This release was installed as a precise patch to the live private Worker.
+// The DNS history release is prepared as a patch to the private Worker.
 // Do not replace it with the older public catalog snapshot when Pages publishes.
 // Only the exact runtime inputs and the verified 100% deployment qualify.
 // All normal quality gates, compilation and catalog validation still run.
@@ -57,7 +57,7 @@ async function profileReleaseLive() {
   const inputs = {
   'cloudflare-worker/data': 'c71de8e17765493e256e66d615dbf62319978de1',
   'cloudflare-worker/package-lock.json': 'affd4a5d956ee76c0eef3837630c6bbed5430375',
-  'cloudflare-worker/src': 'c900aa8f7a0ad12ceee563ae8574f929e30e39ff',
+  'cloudflare-worker/src': '4f4eabcdf5d3d25d754c7da37857501f5109263f',
   'cloudflare-worker/wrangler.jsonc': '3edde4722bbbcd4868fce1b05dd38b04b55f3aa8'
   };
   for (const [file, sha] of Object.entries(inputs)) {
@@ -65,8 +65,8 @@ async function profileReleaseLive() {
   }
   const {deployments} = await readApi('/scripts/' + manifest.worker + '/deployments');
   const live = deployments.sort((a,b) => b.created_on.localeCompare(a.created_on))[0]?.versions;
-  if (live?.length !== 1 || live[0].percentage !== 100 || live[0].version_id !== 'da9f7910-82ec-44ce-8d84-473a9deca616') {
-    throw Error('The active Worker changed after the history rollout. Review the private version before replacing it.');
+  if (live?.length !== 1 || live[0].percentage !== 100 || live[0].version_id !== 'eb71a400-a0db-4635-97d3-8b6a82cdc0e6') {
+    throw Error('The DNS history release is not active. Review the private version before replacing it.');
   }
   return true;
 }

@@ -319,6 +319,83 @@ async function details(params, kind, auth, deps, base) {
   return deps.json({...data, info, episodes, seasons:series.seasons});
 }
 
+// An Xtream refresh imports names, not the player's local watch database.
+// Read once per authenticated list/detail in parallel with the catalog. Never
+// cache an account marker in a provider snapshot or in the global ID registry.
+async function snapResumeSelection(deps, auth, type) {
+  if (!deps.profile || !auth.session?.managed || !auth.session.uid || auth.serviceCheck) return null;
+  let timer;
+  try {
+    const read = async () => {
+      const reply = await deps.profile(auth.session, 'get');
+      if (!reply.ok) return null;
+      const {records} = await reply.json();
+      if (!Array.isArray(records)) return null;
+      const key = {live:'lastLive', movie:'lastMovie', series:'lastSeries'}[type];
+      const selected = records.find(p => p.kind === 'preference' && p.key === key);
+      const candidates = records.filter(p => p.kind === 'progress' && p.type === type &&
+        !p.deleted && p.time > 0 && (!p.duration || p.time < p.duration) &&
+        p.key === type + ':' + p.server + ':' + p.id && (type !== 'series' || p.episodeId));
+      if (selected && !selected.deleted && selected.type === type) {
+        const checkpoint = records.find(p => p.kind === 'progress' &&
+          p.key === type + ':' + selected.server + ':' + selected.id);
+        if (!checkpoint || checkpoint.updatedAt < selected.updatedAt) {
+          // Opening a different episode cannot inherit the preceding one's time.
+          const same = candidates.includes(checkpoint) &&
+            checkpoint.id === selected.id && checkpoint.server === selected.server &&
+            (type !== 'series' || checkpoint.episodeId === selected.episodeId);
+          candidates.push(same ? {...checkpoint, updatedAt:selected.updatedAt} : selected);
+        }
+      }
+      return candidates.sort((a,b) => b.updatedAt - a.updatedAt)[0] || null;
+    };
+    return await Promise.race([read(), new Promise(resolve => {timer = setTimeout(resolve, 450, null);})]);
+  } catch { return null; }
+  finally { clearTimeout(timer); }
+}
+
+function snapResumeLabel(selection, name) {
+  const t = selection.kind === 'progress' ? selection.time : 0;
+  const two = n => String(Math.floor(n)).padStart(2, '0');
+  const clock = t > 0 ? ' ' + (t >= 3600 ? two(t / 3600) + ':' : '') + two(t / 60 % 60) + ':' + two(t % 60) : '';
+  return 'RETOMAR' + clock + ' · ' + name;
+}
+
+function snapResumeMatch(item, selection) {
+  if (selection.type === 'live' && selection.server === 'snap-live-public-id') {
+    return item?.stream_id != null && String(item.stream_id) === selection.id;
+  }
+  const ref = item?.smn_profile;
+  return ref && ref.type === selection.type && ref.server === selection.server && ref.id === selection.id;
+}
+
+function snapResumeList(rows, selection) {
+  if (!selection || !Array.isArray(rows)) return rows;
+  const index = rows.findIndex(item => snapResumeMatch(item, selection));
+  if (index < 0 || !rows[index].name) return rows;
+  // Preserve public IDs, original folder, channel numbers and playback URLs.
+  const copy = rows.slice(), [item] = copy.splice(index, 1);
+  copy.unshift({...item, name:snapResumeLabel(selection, item.name)});
+  return copy;
+}
+
+function snapResumeSeries(data, selection) {
+  if (!selection?.episodeId || !data?.episodes) return data;
+  for (const [season, episodes] of Object.entries(data.episodes)) {
+    if (!Array.isArray(episodes)) continue;
+    const index = episodes.findIndex(item => snapResumeMatch(item, selection) &&
+      item.smn_profile.episodeId === selection.episodeId);
+    if (index < 0) continue;
+    const copy = episodes.slice(), episode = episodes[index];
+    copy[index] = {...episode, title:snapResumeLabel(selection, episode.title || 'Episodio ' + episode.episode_num)};
+    const seasons = Array.isArray(data.seasons) ? data.seasons.map(row =>
+      String(row.season_number) === season ? {...row, name:'RETOMAR · ' + (row.name || 'Temporada ' + season)} : row
+    ) : data.seasons;
+    return {...data, seasons, episodes:{...data.episodes, [season]:copy}};
+  }
+  return data;
+}
+
 export async function handleXtream(req, deps) {
   const url = new URL(req.url);
   if (url.protocol !== 'https:') return deps.json({error: 'https_required'}, 400);
@@ -346,11 +423,24 @@ export async function handleXtream(req, deps) {
     if (!auth.user.permissions[permission(kind)]) return deps.json({error: 'content_disabled'}, 403);
     const record = await deps.resolve(publicId), expected = kind === 'series' ? 'episode' : kind;
     if (!record || record.kind !== expected) return deps.json({error: 'not_found'}, 404);
-    if (kind === 'live' && deps.contentSources?.matches(record)) return deps.contentSources.play(req, auth, record);
-    if (deps.localLive?.matches(record)) return kind==='live'?deps.localLive.play(req,auth,{...record,ext:ext.toLowerCase()}):deps.json({error:'not_found'},404);
-    if (deps.comedySeries?.matches(record)) return kind==='series'?deps.comedySeries.play(req,auth,{...record,ext:ext.toLowerCase()}):deps.json({error:'not_found'},404);
-    if (deps.localSeries?.matches(record)) return kind==='series'?deps.localSeries.play(req,auth,{...record,ext:ext.toLowerCase()}):deps.json({error:'not_found'},404);
-    if(kind==='series'&&deps.supplementPlay){const local=await deps.supplementPlay(req,auth,{...record,ext:ext.toLowerCase()});if(local)return local;}
+    const fromSources = kind === 'live' && deps.contentSources?.matches(record);
+    const localService = [deps.localLive, deps.comedySeries, deps.localSeries].find(service => service?.matches(record));
+    const localItem = fromSources ? {type:kind,server:'snap-live-public-id',upstreamId:publicId} : {...record, type:kind};
+    const rememberLocal = response => {
+      if (response?.ok && response.body && req.method === 'GET' && !auth.serviceCheck) {
+        try { auth.onLocalSelection?.(response, localItem, localService); } catch {}
+      }
+      return response;
+    };
+    if (fromSources) return rememberLocal(await deps.contentSources.play(req, auth, record));
+    if (localService) {
+      if (kind !== (localService === deps.localLive ? 'live' : 'series')) return deps.json({error:'not_found'},404);
+      return rememberLocal(await localService.play(req, auth, {...record, ext:ext.toLowerCase()}));
+    }
+    if (kind === 'series' && deps.supplementPlay) {
+      const local = await deps.supplementPlay(req, auth, {...record, ext:ext.toLowerCase()});
+      if (local) return rememberLocal(local);
+    }
     if (auth.user.permissions.adults === false && !await deps.adultPolicy.allowed(record)) return deps.json({error:'adult_content_disabled'},403);
     deps.onResolvedMedia?.(kind,publicId);
     if (kind === 'live' && ext.toLowerCase() === 'ts' &&
@@ -369,6 +459,26 @@ export async function handleXtream(req, deps) {
   const spec = ACTIONS[action];
   if (!spec) return deps.json({error: 'operation_not_allowed'}, 403);
   if (!auth.user.permissions[spec[0]]) return deps.json(action.endsWith('_info') ? {error: 'content_disabled'} : [] , action.endsWith('_info') ? 403 : 200);
+  const resumeType = action === 'get_series_info' ? 'series' : supportType;
+  if (resumeType && req.method !== 'HEAD') {
+    const resume = snapResumeSelection(deps, auth, resumeType);
+    // Wrap only this request's final response, after visibility checks and
+    // numbering. Neither the cached category index nor other accounts change.
+    const reply = deps.json;
+    let rendered = false;
+    deps = {...deps, json:async (data, status) => {
+      rendered = true;
+      if (Array.isArray(data) && data.length) return reply(snapResumeList(data, await resume), status);
+      if (data?.episodes) return reply(snapResumeSeries(data, await resume), status);
+      return reply(data, status);
+    }};
+    if (action === 'get_series_info') {
+      const response = await details(params, spec[1], auth, deps, url.origin);
+      // Local series adapters serialize their own response.
+      if (rendered || !response.ok || !response.body || !(await resume)) return response;
+      return reply(snapResumeSeries(await response.json(), await resume));
+    }
+  }
   if (action.endsWith('_info')) return details(params, spec[1], auth, deps, url.origin);
   if (action === 'get_short_epg' || action === 'get_simple_data_table') {
     const record = await deps.resolve(params.get('stream_id'));

@@ -289,8 +289,30 @@ assert.deepEqual({id:nativeEpisode.id,server:nativeEpisode.server,episodeId:nati
   {id:watchEpisode.smn_profile.id,server:watchEpisode.smn_profile.server,episodeId:watchEpisode.smn_profile.episodeId});
 await api('set_watch_progress',{...report,position_seconds:'600',updated_at:String(checkpointAt-1)},95,'POST');
 assert.equal((await nativeProfile('profile_get')).data.records.find(row=>row.type==='series').time,1200,'a delayed report cannot rewind the active checkpoint');
+// A second Xtream device imports only the standard catalog fields.
+// The account bookmark must remain identifiable even when both providers
+// use the same upstream movie and episode numbers.
+{
+ const refreshed=await api('get_series',{},95,'POST');
+ assert.match(refreshed.headers.get('cache-control'),/no-store/);
+ const list=await refreshed.json();
+ assert.deepEqual(list,[{...series[1],name:'RETOMAR 20:00 · Series 1'},series[0]]);
+ const detail=await (await api('get_series_info',{series_id:list[0].series_id},95)).json();
+ assert.deepEqual(detail.episodes['1'],[{...watchEpisode,title:'RETOMAR 20:00 · Episode one'}]);
+ assert.match(detail.seasons[0].name,/^RETOMAR/);
+ const other=await (await api('get_series_info',{series_id:list[1].series_id},95)).json();
+ assert.deepEqual(other.episodes['1'],[episodes[0]]);
+ const outside=await (await api('get_series',{category_id:series[0].category_id},95)).json();
+ assert.deepEqual(outside,[series[0]]);
+ const otherAccount=await (await api('get_series',foreignMonitor,94)).json();
+ assert.deepEqual(otherAccount,series,'account history is never part of the shared catalog');
+ const refreshedMovies=await (await api('get_vod_streams',{},95)).json();
+ assert.deepEqual(refreshedMovies,[{...movies[0],name:'RETOMAR 20:00 · Movie 0'},movies[1]]);
+ noProviderSecrets(list);noProviderSecrets(detail);
+}
 const done=await (await api('set_watch_progress',{stream_id:watchEpisode.id,completed:'true'},96,'POST')).json();
 assert.equal(done.records[0].completed,true);
+assert.deepEqual(await (await api('get_series',{},95)).json(),series,'a completion removes the marker');
 assert.equal(done.records[0].episodeId,watchEpisode.smn_profile.episodeId);
 const foreignWatch=await post({op:'profile_get',access_token:foreignAuth.data.access_token});
 assert.deepEqual(foreignWatch.data.records,[],'another subscriber cannot read the account profile');
@@ -383,6 +405,27 @@ try {
 const afterDNS=(await nativeProfile('profile_get')).data.records;
 assert.equal(afterDNS.find(r=>r.key==='lastMovie').id,watchMovie.smn_profile.id);
 assert.equal(afterDNS.find(r=>r.key===nativeMovie.key).time,nativeMovie.time,'selection alone cannot overwrite a measured position');
+
+// A normal playback in a player which never submits a timestamp.
+{
+ const playFromA=async (url) => {
+   const tasks=[];
+   const response=await worker.fetch(new Request(url,{headers:headers(48)}),env,{waitUntil:p=>tasks.push(p)});
+   assert.ok(response.ok);await response.text();while(tasks.length)await Promise.all(tasks.splice(0));
+ };
+ await playFromA(movies[1].direct_source);
+ assert.deepEqual(await (await api('get_vod_streams',{},49)).json(),[{...movies[1],name:'RETOMAR · Movie 1'},movies[0]]);
+ assert.deepEqual(await (await api('get_vod_streams',foreignMonitor,49)).json().then(a=>a.map(x=>x.name)),['Movie 0','Movie 1']);
+ await playFromA(episodes[0].direct_source);
+ const next=await (await api('get_series_info',{series_id:series[0].series_id},49)).json();
+ assert.equal(next.episodes['1'][0].title,'RETOMAR · Episode one');
+ assert.deepEqual(await (await api('get_series',{},49)).json(),[{...series[0],name:'RETOMAR · Series 0'},series[1]]);
+ await playFromA(channels[1].direct_source);
+ const liveAfter=await (await api('get_live_streams',{},49)).json();
+ assert.deepEqual(liveAfter,[{...channels[1],name:'RETOMAR · Channel 1'},channels[0]]);
+ assert.deepEqual((await (await api('get_live_streams',foreignMonitor,49)).json()).map(x=>x.name),['Channel 0','Channel 1']);
+ assert.equal((await nativeProfile('profile_get')).data.records.find(r=>r.key===nativeMovie.key).time,nativeMovie.time);
+}
 
 // After the bounded validation cache expires, an upstream outage still fails closed.
 offset+=120001;failValidation=true;
