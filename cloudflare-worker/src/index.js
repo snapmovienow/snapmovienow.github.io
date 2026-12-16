@@ -809,8 +809,12 @@ if(op==='playback_metric'){
 }
 if(op==='profile_get'||op==='profile_patch'){
  if(!session.managed)return json({error:'managed_profile_required'},403);
+ // A session cookie can be replaced in another tab while a video is open.
+ // The optional username binds that tab to the account it started with.
+ if(b.username!=null&&String(b.username).trim().toLowerCase()!==session.username.toLowerCase())return json({error:'profile_account_changed'},409);
  const r=await accountProfile(env,session,op==='profile_get'?'get':'patch',b.patches);
- const data=await r.json();if(Array.isArray(data.records))data.records=data.records.filter(p=>p.kind==='preference'||p.deleted&&!p.type||permissions[p.type==='live'?'tv':p.type==='movie'?'movies':'series']);
+ const data=await r.json();if(Array.isArray(data.records))data.records=data.records.filter(p=>
+  !p.type?(p.kind==='preference'||p.deleted):permissions[p.type==='live'?'tv':p.type==='movie'?'movies':'series']);
  return json(data,r.status);
 }
 

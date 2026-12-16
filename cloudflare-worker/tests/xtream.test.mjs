@@ -377,8 +377,12 @@ const nativeRequest = new Request(`${origin}/movie/${customer.username}/${custom
 let deadline;
 try {
   const quick = await Promise.race([worker.fetch(nativeRequest, env, context), new Promise((_,reject) => {deadline=setTimeout(()=>reject(Error('playback_waited_for_pool_refresh')),2000)})]);
-  assert.equal(quick.status,200); assert.equal(background.length,4,'inventory refresh, validation lifetime, successful media reporting and timing persistence run without blocking playback'); assert.equal(await quick.text(),'data');
+  assert.equal(quick.status,200); assert.equal(background.length,5,'inventory refresh, validation lifetime, successful media reporting, account selection and timing persistence run without blocking playback'); assert.equal(await quick.text(),'data');
 } finally {clearTimeout(deadline); unblockRefresh(); await Promise.all(background); globalThis.fetch=savedFetch}
+
+const afterDNS=(await nativeProfile('profile_get')).data.records;
+assert.equal(afterDNS.find(r=>r.key==='lastMovie').id,watchMovie.smn_profile.id);
+assert.equal(afterDNS.find(r=>r.key===nativeMovie.key).time,nativeMovie.time,'selection alone cannot overwrite a measured position');
 
 // After the bounded validation cache expires, an upstream outage still fails closed.
 offset+=120001;failValidation=true;

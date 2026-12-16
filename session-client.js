@@ -33,7 +33,7 @@ const client={
    // Callers can supply operation data, never replace the captured login identity.
    const {username:ignoredUser,password:ignoredPassword,access_token:ignoredToken,browser_cookie:ignoredCookie,op:ignoredOp,...data}=extra;
    // Source preparation has a 35-second server budget; let that bounded request finish.
-   const started=now(),result=await request(url,{method:'POST',credentials:cookieMode?'include':'omit',headers:{'content-type':'application/json'},body:JSON.stringify({...data,op,username:session.username,password:session.password,access_token:session.access_token==='cookie'?undefined:session.access_token,browser_cookie:cookieMode===true}),signal:timeout(op)});
+   const started=now(),result=await request(url,{method:'POST',keepalive:op==='profile_patch',credentials:cookieMode?'include':'omit',headers:{'content-type':'application/json'},body:JSON.stringify({...data,op,username:session.username,password:session.password,access_token:session.access_token==='cookie'?undefined:session.access_token,browser_cookie:cookieMode===true}),signal:timeout(op)});
    if(generation!==getGeneration()||session!==getSession())throw Error('session_changed');
    if(result&&Number.isFinite(result.server_time))result.network_age_ms=Math.max(0,(now()-started)/2);return result;
   };
