@@ -1,3 +1,4 @@
+import {snapPromoPath, snapPromoRoute, snapPromoWeb, snapPromoWarmup} from './promo-channel.mjs';
 import {createComedyProviderCompletion} from './comedy-provider-completion.mjs';
 import {appleFragmentPlaylist,createAppleFragments,appleFragmentResponse} from './apple-live-fragments.mjs';
 import {isSignedStreamPath,liveHlsResourceExtension,signedStreamPath} from './signed-hls-path.mjs';
@@ -768,7 +769,9 @@ if(u.pathname==='/exclusive-owned-health'&&req.method==='GET'){
 if(u.pathname==='/exclusive-owned-authorize'){try{return await exclusives.authorizeOwned(req,env)}catch(e){return json({error:e.status?e.message:'authorization_unavailable'},e.status||503)}}
 if(u.pathname==='/exclusive-media'&&['GET','HEAD'].includes(req.method)){try{return await exclusives.media(req,env,ctx)}catch(e){return json({error:e.message},e.status||502)}}
 if(/^\/exclusive-cover\/[a-f0-9]{64}$/.test(u.pathname)&&['GET','HEAD'].includes(req.method)){const image=await exclusives.cover(env,u.pathname.split('/').at(-1));return req.method==='HEAD'?new Response(null,{status:image.status,headers:image.headers}):image;}
-if(matchesXtream(u.pathname))return xtreamRequest(req,env,ctx,trace);
+if (u.pathname.startsWith(snapPromoPath)) return snapPromoRoute(req, env, unticket, sessionCall);
+  if (u.pathname === "/player_api.php" && u.searchParams.get("action") === "get_live_streams") snapPromoWarmup(ctx);
+  if(matchesXtream(u.pathname))return xtreamRequest(req,env,ctx,trace);
 if(u.pathname==="/admin"&&req.method==="POST"){try{return await adminRequest(req,env,ctx)}catch(e){return json({error:["body_too_large","invalid_json"].includes(e.message)?e.message:"admin_unavailable"},e.message==="body_too_large"?413:e.message==="invalid_json"?400:502)}}
 if(u.pathname==="/gnula-media"&&["GET","HEAD"].includes(req.method)){try{return await gnulaMedia(req,env,u,ctx)}catch{return json({error:"media_unavailable"},502)}}
 if(isSignedStreamPath(u.pathname)&&['GET','HEAD'].includes(req.method)){const headers=new Headers(req.headers);headers.delete('X-SMN-Prepare');headers.delete('X-SMN-Startup-Deadline');const mediaRequest=new Request(req,{headers});try{return await serverStream(mediaRequest,env,u,ctx,trace)}catch(e){return json({error:e.message==='media_origin_unapproved'?'media_origin_unapproved':'stream_unavailable'},502)}}
@@ -845,6 +848,7 @@ if(op==="gnula_token"){
  const t=await ticket(env,data);return json({url:proxiedMedia(u.origin,t,source)});
 }
 if(op==="stream_token"){
+    if (b.type === "live" && b.server === "snap-promo" && String(b.id) === "1") return snapPromoWeb(env, session, u.origin, ticket);
  trace?.identify(String(b.type||'movie'),req.headers.get('User-Agent')?.includes('SnapTvNow')?'android':'web');
  if(!["movie","series","live"].includes(String(b.type||"movie"))||!/^\d+$/.test(String(b.id||"")))return json({error:"invalid_stream"},400);
  if(session.managed&&b.type==='series'&&epToExclusiveId(b.id)){

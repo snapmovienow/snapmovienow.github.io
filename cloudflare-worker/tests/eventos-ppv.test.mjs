@@ -18,10 +18,13 @@ const rows = Object.freeze([
 ]);
 const visible = rows.slice(3);
 test('Native and legacy catalogs retain order, source identity and all unrelated entries', async () => {
-  assert.deepEqual(await snapWebCountryCatalog('live', rows, () => categories), visible);
+  const web = await snapWebCountryCatalog('live', rows, () => categories);
+  assert.equal(web[0].name, 'PROMO');
+  assert.equal(web[0]._category_server, 'a');
+  assert.deepEqual(web.slice(1), visible);
   const raw = rows.filter(row => row._server === 'a').map(({_server, ...rest}) => rest);
   const cats = categories.filter(row => row._server === 'a').map(({_server, ...rest}) => rest);
-  assert.deepEqual(JSON.parse(await snapLegacyCountryText('live', JSON.stringify(raw), () => cats)), raw.slice(3));
+  assert.deepEqual(JSON.parse(await snapLegacyCountryText('live', JSON.stringify(raw), () => cats)).slice(1), raw.slice(3));
   assert.deepEqual(await snapWebCountryCatalog('vod', rows, () => categories), rows);
   assert.deepEqual(await snapWebCountryCatalog('live', rows, () => categories.slice(1)), rows);
 });
@@ -53,10 +56,13 @@ for (const compatibility of [false, true]) {
       return response.json();
     };
     const dirs = await call('get_live_categories');
-    const all = await call('get_live_streams');
+    const [promo, ...all] = await call('get_live_streams');
+    assert.equal(promo.name, 'PROMO');
+    assert.equal(promo.category_id, dirs[0].category_id);
     assert.deepEqual(all.map(row => row.name),visible.map(row => row.name));
     assert.deepEqual(all.map(row => row.smn_profile.id),visible.map(row => String(row.stream_id)));
-    const subset = await call('get_live_streams',dirs[0].category_id);
+    const [samePromo, ...subset] = await call('get_live_streams',dirs[0].category_id);
+    assert.equal(samePromo.stream_id, promo.stream_id);
     assert.deepEqual(subset.map(row => row.stream_id),all.slice(0,5).map(row => row.stream_id));
     assert.deepEqual((await call('get_live_streams',dirs[1].category_id)).map(row=>row.smn_profile.id), ['39']);
     assert.deepEqual((await call('get_live_streams',dirs[2].category_id)).map(row=>row.smn_profile.id), ['40']);

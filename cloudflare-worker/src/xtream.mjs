@@ -1,3 +1,4 @@
+import {snapPromoList, snapPromoLocal} from './promo-channel.mjs';
 import {isAdult} from './content-permissions.mjs';
 import {normaliseSeries} from './xtream-series.mjs';
 import {cleanPlaybackActivity,episodeActivity} from './playback-activity.mjs';
@@ -226,7 +227,8 @@ export async function snapWebCountryCatalog(op, data, loadCategories) {
   let categories;
   try { categories = await loadCategories(); } catch { return named; }
   if (!Array.isArray(categories)) return named;
-  return snapCountryChannels(named, snapCountryPlan(snapPresentCategoryNames("live_categories", categories)));
+  const promoPlan = snapCountryPlan(snapPresentCategoryNames("live_categories", categories));
+  return snapPromoList(snapCountryChannels(named, promoPlan), promoPlan);
 }
 
 export async function snapLegacyCountryText(op, body, loadCategories) {
@@ -434,6 +436,7 @@ function snapResumeSeries(data, selection) {
 }
 
 export async function handleXtream(req, deps) {
+  deps = snapPromoLocal(deps);
   const url = new URL(req.url);
   if (url.protocol !== 'https:') return deps.json({error: 'https_required'}, 400);
   if (!['GET', 'HEAD', 'POST'].includes(req.method)) return deps.json({error: 'method_not_allowed'}, 405);
@@ -566,7 +569,7 @@ export async function handleXtream(req, deps) {
     const state = snapRememberCountryIndex(raw, rows, mapped, named, auth);
     return deps.json(snapCountryCategories(named, state.plan));
   }
-  const result = liveState ? snapCountryChannels(named, liveState.plan, country) : named;
+  const result = liveState ? await snapPromoList(snapCountryChannels(named, liveState.plan, country), liveState.plan, input) : named;
   if (repairedLive) {
     return deps.json(result.map((row, index) => ({
       ...row,
