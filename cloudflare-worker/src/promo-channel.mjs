@@ -2,39 +2,22 @@
 const snapPromoOrigin = "https://api.snaptvnow.com";
 const snapPromoPath = "/promo/referidos-v1/";
 const snapPromoSeconds = 8;
+import {snapPromoIconData,snapPromoVideoData} from "./promo-data.mjs";
 const snapPromoSources = {
-  "regalo.jpg": ["3973a6f16d2ffe21ba8a415f502897be68bc6848630721114af665a95bd18fea", "01b84ec5971edfc82aa3b901ce598b6ce81d8f7f"],
-  "promo8.ts": ["10e1bb658b8eed3e5401a4ed8c3ec65c3a54d954cb4d9e799bb1ec2438e1d4ff", "b78a1768f917d0e11a81a9f106789b3bf955cf87"]
+  "regalo.jpg": ["3973a6f16d2ffe21ba8a415f502897be68bc6848630721114af665a95bd18fea",snapPromoIconData()],
+  "promo8.ts": ["10e1bb658b8eed3e5401a4ed8c3ec65c3a54d954cb4d9e799bb1ec2438e1d4ff",snapPromoVideoData()]
 };
 const snapPromoCache = new Map();
 async function snapPromoAsset(file) {
   if (snapPromoCache.has(file)) return snapPromoCache.get(file);
-  const [expected, blob] = snapPromoSources[file];
-  const urls = [
-    "https://raw.githubusercontent.com/snapmovienow/snapmovienow.github.io/e97916e9a0c26a1ad8374fd15312b821b6611112/media/referidos/v1/" + file,
-    "https://api.github.com/repos/snapmovienow/snapmovienow.github.io/git/blobs/" + blob
-  ];
-  for (const url of urls) {
-    try {
-      const response = await fetch(url, {
-        headers: {"Accept":"application/vnd.github.raw+json", "User-Agent":"SNAPTVNOW-Promo/1"},
-        redirect: "error", signal: AbortSignal.timeout(4200),
-        cf: {cacheEverything:true, cacheTtlByStatus:{"200-299":86400,"400-599":0}}
-      });
-      if (!response.ok) {
-        await response.body?.cancel();
-        continue;
-      }
-      const bytes = new Uint8Array(await response.arrayBuffer());
-      const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
-      if (Array.from(digest, b => b.toString(16).padStart(2, "0")).join("") !== expected) continue;
-      snapPromoCache.set(file, bytes);
-      return bytes;
-    } catch {
-      // Try the pinned Git blob when the raw host is unavailable.
-    }
-  }
-  throw new Error("promo_asset_unavailable");
+  const [expected, encoded] = snapPromoSources[file];
+  const decoded = atob(encoded);
+  const bytes = new Uint8Array(decoded.length);
+  for (let i=0; i<bytes.length; i++) bytes[i] = decoded.charCodeAt(i);
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  if (Array.from(digest, b => b.toString(16).padStart(2, "0")).join("") !== expected) throw new Error("promo_asset_integrity");
+  snapPromoCache.set(file, bytes);
+  return bytes;
 }
 
 // Shift clock references and continuity counters for each repeat of the same

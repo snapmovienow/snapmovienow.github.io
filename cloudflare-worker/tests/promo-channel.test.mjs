@@ -24,18 +24,22 @@ test('TV permission, local fallback, guide and separate account authentication',
   const guide = await handleXtream(request('/player_api.php?username=test&password=demo&action=get_short_epg&stream_id=17'),deps);
   assert.deepEqual(await guide.json(),{epg_listings:[]});
 });
-test('Only verified promotional assets may be returned',async t=>{
-  const mock = t.mock.method(globalThis,'fetch',async()=>new Response('bad'));
+test('Poster and video load from verified embedded assets with no network',async t=>{
+  const mock = t.mock.method(globalThis,'fetch',async()=>{throw new Error('network offline')});
   const icon = request('/promo/referidos-v1/regalo.jpg');
-  assert.equal((await snapPromoRoute(icon)).status,503);
-  assert.equal((await handleXtream(request(live+'ts'),deps)).status,503);
-  mock.mock.mockImplementation(async url => new Response(fixture(url.endsWith('jpg')?'regalo.jpg':'promo8.ts')));
   const output = await snapPromoRoute(icon);
+  assert.equal(output.status,200);
   assert.equal(output.headers.get('Content-Type'),'image/jpeg');
   assert.deepEqual(Buffer.from(await output.arrayBuffer()),fixture('regalo.jpg'));
+  const loop = await handleXtream(request(live+'ts'),deps);
+  assert.equal(loop.status,200);
+  const reader=loop.body.getReader();
+  assert.deepEqual(Buffer.from((await reader.read()).value),fixture('promo8.ts'));
+  await reader.cancel();
+  assert.equal(mock.mock.callCount(),0);
 });
 test('HLS manifest, authenticated MPEG-TS segments and continuous TS use one local channel',async t=>{
-  t.mock.method(globalThis,'fetch',async()=>new Response(fixture('promo8.ts')));
+  t.mock.method(globalThis,'fetch',async()=>{throw new Error('network offline')});
   const path=live+'m3u8';
   const result=await handleXtream(request(path),deps);
   assert.equal(result.status,200);
@@ -59,7 +63,7 @@ test('HLS manifest, authenticated MPEG-TS segments and continuous TS use one loc
   await reader.cancel();
 });
 test('Web channel authorizes only its own ticket type and a valid live session',async t=>{
-  t.mock.method(globalThis,'fetch',async()=>new Response(fixture('promo8.ts')));
+  t.mock.method(globalThis,'fetch',async()=>{throw new Error('network offline')});
   const session={sid:'test',exp:Date.now()+60000};
   let claim;
   const selection=await snapPromoWeb({},session,'https://example.test',async (env,data)=>{claim=data;return 'public-test';});
