@@ -11,7 +11,7 @@ import {renderUserCards} from './admin-users.js?v=client-support-1';
 
 import {createProviderView} from "./admin-provider-view.js?v=monitor-status-1";
 const API=(globalThis.SMNConfig?.api||'https://api.snaptvnow.com')+'/admin';let adminGeneration=0;let token=sessionStorage.getItem('smn_admin_token'),users=[],creating=true;const $=id=>document.getElementById(id);const errors={reseller_archive_required:'Esta cuenta pertenece a un reseller. Archívala desde Panel admin reseller para retirarla sin desconectar una línea activa.',owner_launch_limited:'Espera un minuto antes de volver a abrir el panel reseller.',invalid_comments:'Los comentarios deben tener como máximo 2000 caracteres.',alerts_paused:'Activa la vigilancia antes de enviar una prueba.',invalid_alert_settings:'La configuración de avisos no es válida.',invalid_alert_email:'Escribe un correo de destino y un remitente válidos.',invalid_alert_key:'La clave de Resend no tiene un formato válido.',alert_key_required:'Guarda la clave de envío antes de activar el correo.',alert_test_limited:'Ya se solicitó una prueba. Espera diez minutos antes de enviar otra.',monitor_unavailable:'La vigilancia estará disponible al actualizar el servidor.',recovery_failed:'El ensayo no pudo comprobar la recuperación. Los datos actuales se conservan.',recovery_in_progress:'Ya hay un ensayo en curso. Actualiza el estado en unos momentos.',recovery_unavailable:'El ensayo estará disponible al actualizar el servidor.',backup_in_progress:'Ya hay una copia en curso. Actualiza el estado en unos momentos.',backup_changed:'La copia cambió durante la verificación. Selecciónala y verifica de nuevo.',backup_failed:'No se pudo crear la copia. La última copia guardada se conserva.',mfa_not_enabled:'Primero activa el segundo factor.',mfa_authenticator_required:'Para renovar los códigos utiliza los seis dígitos de Google Authenticator.',mfa_required:'Escribe el código del autenticador o un código de recuperación.',mfa_invalid:'Código incorrecto o ya utilizado. Usa el siguiente código del autenticador o uno de recuperación.',mfa_setup_expired:'La configuración venció. Iníciala de nuevo.',password_unchanged:'Elige una contraseña nueva diferente de la actual.',mfa_already_enabled:'El segundo factor ya está activado.',invalid_backup:'La copia no pertenece a este servidor, está dañada o tiene un formato incompatible.',restore_confirmation_required:'Escribe RESTAURAR para confirmar esta copia.',backup_too_large:'La copia excede el tamaño permitido.',invalid_server_url:'Usa una URL pública HTTP o HTTPS sin usuario, contraseña ni parámetros. Para una cuenta individual introduce solo servidor y puerto.',content_disabled:'Contenido deshabilitado para esta cuenta.',provider_unavailable:'No se pudo validar este servidor. La conexión anterior se conserva.',admin_required:'La sesión del administrador terminó.',setup_denied:'Configura una clave de activación válida en Cloudflare.',already_configured:'El administrador ya está creado.',invalid_credentials:'Usuario o contraseña incorrectos.',try_later:'Demasiados intentos. Espera 15 minutos.',username_exists:'Ese usuario ya existe.',password_length:'La contraseña debe tener entre 12 y 256 caracteres.',invalid_username:'Usa de 3 a 80 letras, números, punto, guion, @ o guion bajo.',invalid_expiry:'El vencimiento debe estar en el futuro.',xtream_disabled:'El acceso Xtream está deshabilitado.',invalid_setting:'La configuración no es válida.',provider_invalid:'CCF no confirmó una cuenta activa.',admin_unavailable:'No se pudo completar la operación del panel. Intenta nuevamente.',panel_invalid:'El panel CCF rechazó el inicio de sesión.',panel_unavailable:'No se pudo consultar el panel CCF. Intenta nuevamente.',panel_no_active_lines:'El panel no devolvió cuentas activas.',panel_format_changed:'Cambió el formato del panel CCF; es necesario actualizar el conector.',edit_conflict:'Otro cambio modificó la cuenta. Actualiza e inténtalo de nuevo.'};
-function notice(s){$('notice').textContent=s}async function api(action,data={}){const generation=adminGeneration;try{const result=await SMNConnection.requestJSON(API,{method:'POST',headers:{'content-type':'application/json'},credentials:globalThis.SMNConfig?.cookieMode?'include':'omit',body:JSON.stringify({action,access_token:token==='cookie'?undefined:token,browser_cookie:globalThis.SMNConfig?.cookieMode,...data}),signal:AbortSignal.timeout(action==='xtream-series-check'?120000:60000)});if(generation!==adminGeneration)throw Error('session_changed');return result}catch(error){if(generation===adminGeneration&&error.status===401&&error.message==='admin_required'){token=null;sessionStorage.removeItem('smn_admin_token');showLogin()}error.code=error.code||error.message;error.message=SMNConnection.message(error,errors[error.message]||'No se pudo completar la operación'+(error.status?' (HTTP '+error.status+')':'')+'.');throw error}}
+function notice(s){$('notice').textContent=s}async function api(action,data={}){const generation=adminGeneration;try{const result=await SMNConnection.requestJSON(API,{method:'POST',headers:{'content-type':'application/json'},credentials:globalThis.SMNConfig?.cookieMode?'include':'omit',body:JSON.stringify({action,access_token:token==='cookie'?undefined:token,browser_cookie:globalThis.SMNConfig?.cookieMode,...data}),signal:AbortSignal.timeout(action==='xtream-series-check'?120000:60000)});if(generation!==adminGeneration)throw Error('session_changed');if(action==='provider-dashboard')ccfStatus(result);return result}catch(error){if(generation===adminGeneration&&error.status===401&&error.message==='admin_required'){token=null;sessionStorage.removeItem('smn_admin_token');showLogin()}error.code=error.code||error.message;error.message=SMNConnection.message(error,errors[error.message]||'No se pudo completar la operación'+(error.status?' (HTTP '+error.status+')':'')+'.');throw error}}
 function showLogin(){clearCCF();adminGeneration++;users=[];supportView.clear();$('rows').replaceChildren();if($('editor').open)$('editor').close();$('userForm').reset();providerView.clear();securityView.clear();operationsView.clear();alertsView.clear();capacityView.clear();seriesView.clear();exclusiveView.clear();boxpanelView.clear();liveProcessingView.clear();$('dashboard').classList.add('hidden');$('login').classList.remove('hidden')}function showDashboard(){$('setup').classList.add('hidden');$('login').classList.add('hidden');$('dashboard').classList.remove('hidden')}
 const supportView=mountAdminSupport({api,notice,container:document.body});
 const providerView=createProviderView({document,api,notice,onInventory:snapshot=>capacityView.setInventory(snapshot)});
@@ -61,7 +61,7 @@ async function importCCF(raw,call,valid,report){
  for(const [i,line] of lines.entries()){
    if(!valid())return;
    if(!line.trim())continue;
-   const match=/^([^:\t]+)[:\t](.+)$/.exec(line),username=match?.[1].trim(),key=username?.toLowerCase();
+   const match=ccfEntry(line),username=match?.[1].trim(),key=username?.toLowerCase();
    let state;
    if(!username||!match[2].trim()||/[\x00-\x1f]/.test(match[2])||/[\s/]/.test(username)){
     failed++;state='Revisa el formato';
@@ -88,9 +88,10 @@ function mountCCF(){
  if($('ccfBatch'))return;
  const box=document.createElement('section');
  box.id='ccfBatch';
- box.innerHTML='<h2>Fuentes CCF</h2><p>Agrega cuentas individuales al DNS. Cada una aporta hasta 3 conexiones simultáneas, según disponibilidad.</p><label>Una cuenta por línea · usuario:contraseña<textarea rows="5" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" translate="no" placeholder="Pega aquí las cuentas" style="display:block;width:100%;box-sizing:border-box;font-size:16px;background:#101b26;color:white;border:1px solid #64808a;border-radius:10px;padding:12px;margin:10px 0;-webkit-text-security:disc"></textarea></label><div class="toolbar"><button type="button">Comprobar y agregar</button><button type="button" class="secondary">Limpiar</button></div><p role="status" style="white-space:pre-line;max-height:16rem;overflow:auto"></p>';
+ box.innerHTML='<h2>Fuentes CCF</h2><button type="button" id="ccfRefresh" class="secondary">Actualizar cupos y fechas</button><div id="ccfInventory"></div><p>Agrega cuentas individuales al DNS. Cada una aporta hasta 3 conexiones simultáneas, según disponibilidad.</p><label>Una cuenta por línea · usuario:contraseña o enlace M3U de CCF<textarea rows="5" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" translate="no" placeholder="Pega aquí las cuentas" style="display:block;width:100%;box-sizing:border-box;font-size:16px;background:#101b26;color:white;border:1px solid #64808a;border-radius:10px;padding:12px;margin:10px 0;-webkit-text-security:disc"></textarea></label><div class="toolbar"><button type="button">Comprobar y agregar</button><button type="button" class="secondary">Limpiar</button></div><p role="status" style="white-space:pre-line;max-height:16rem;overflow:auto"></p>';
  $('providerStatus').closest('section').before(box);
- const input=box.querySelector('textarea'),[add,clear]=box.querySelectorAll('button'),out=box.querySelector('[role=status]');
+ const input=box.querySelector('textarea'),[update,add,clear]=box.querySelectorAll('button'),out=box.querySelector('[role=status]');
+ update.onclick=async()=>{update.disabled=true;try{await providerView.load(true)}finally{update.disabled=false}};
  clear.onclick=()=>{input.value='';out.textContent=''};
  add.onclick=async()=>{
   if(!input.value.trim()){out.textContent='Pega al menos una cuenta.';return}
@@ -103,4 +104,65 @@ function mountCCF(){
   }catch{if(valid())out.textContent='No se pudo comprobar el inventario. Revisa las conexiones antes de volver a pegar el lote.'}
   finally{add.disabled=clear.disabled=input.disabled=false}
  };
+}
+
+function ccfEntry(line){
+ if(!/^https?:\/\//i.test(line.trim()))return /^([^:\t]+)[:\t](.+)$/.exec(line);
+ try{
+  const u=new URL(line.trim());
+  if(u.host!=='ccf.center:8444'||!/^\/+get\.php$/.test(u.pathname)||u.username||u.password)return null;
+  const p=u.searchParams;
+  if(p.getAll('username').length!==1||p.getAll('password').length!==1)return null;
+  return [null,p.get('username'),p.get('password')];
+ }catch{return null}
+}
+function ccfExpiry(ts,now){
+ if(!Number.isFinite(ts)||ts<=0||ts>8640000000000000)return ['Sin fecha confirmada','#cbd5e1'];
+ const left=ts-now,days=Math.ceil(left/86400000);
+ const label=left<=0?'Vencida':left<86400000?'Menos de 1 día':days+' día'+(days===1?'':'s')+' restantes';
+ return [new Date(ts).toLocaleString('es-US',{dateStyle:'short',timeStyle:'short',timeZone:'America/Chicago'})+' · '+label,days<=2?'#ff9090':days<=7?'#ffda78':'#63ebbb'];
+}
+function ccfGroups(data){
+ const groups=[[],[],[]];
+ for(const row of data.accounts){
+  const src=row.sources||[],manual=src.find(s=>s.source?.startsWith('single:')&&row.server==='ccf'),panel=src.find(s=>s.source?.startsWith('panel:'));
+  const selected=manual||panel||src[0];
+  groups[manual?0:panel?1:2].push({...row,expiresAt:selected?.expiresAt,shared:!!(manual&&panel),originName:selected?.name});
+ }
+ return groups;
+}
+function ccfStatus(data){
+ const root=$('ccfInventory');if(!root||!Array.isArray(data?.accounts))return;
+ const now=data.generatedAt||Date.now(),groups=ccfGroups(data);
+ const el=(tag,msg)=>{const e=document.createElement(tag);e.textContent=msg;return e};
+ const summary=rows=>{
+  const sum=k=>rows.reduce((n,r)=>n+(Number(r[k])||0),0);
+  return rows.length+' cuentas · '+sum('available')+' libres · '+sum('reported')+' ocupados según proveedor · '+sum('reserved')+' reservas SNAP';
+ };
+ const open=new Set([...root.querySelectorAll('details[open]')].map(x=>x.dataset.group));
+ const first=!root.childElementCount,scroll=[...root.querySelectorAll('details')].map(b=>b.lastElementChild.scrollTop);
+ root.replaceChildren(el('h3','Total general'),el('strong',summary(data.accounts)),el('p',(data.stale||data.refreshError?'Datos guardados, verifica el inventario. ':'')+'Hora de Wichita · '+new Date(now).toLocaleTimeString('es-US',{timeZone:'America/Chicago'})+'. Las reservas pueden estar incluidas en el uso reportado. Se descuentan por precaución.'));
+ groups.forEach((rows,i)=>{
+  if(i===2&&!rows.length)return;
+  const block=document.createElement('details');block.dataset.group=String(i);block.open=first?i===0:open.has(String(i));
+  block.style.cssText='margin:12px 0;padding:12px;background:#101b26;color:white;border-radius:12px;overflow-wrap:anywhere';
+  const head=el('summary',['Manuales CCF','Paneles existentes','Otras fuentes'][i]);head.style.cursor='pointer';
+  head.append(el('p',summary(rows)));block.append(head);
+  const list=document.createElement('div');list.style.cssText='max-height:55vh;overflow:auto';list.scrollTop=0;
+  function draw(){
+   if(!block.open||list.childElementCount)return;
+   for(const r of rows.sort((a,b)=>(a.expiresAt||Infinity)-(b.expiresAt||Infinity))){
+    const card=document.createElement('article');card.style.cssText='padding:12px 0;border-top:1px solid #37505c';
+    const [when,color]=ccfExpiry(r.expiresAt,now),expiry=el('div',when);
+    expiry.style.color=color;
+    const state=({expired:'Vencida',suspended:'Suspendida',unavailable:'No disponible',active:r.eligible?'Activa':'Sin asignación'})[r.status]||'Sin confirmar';
+    card.append(el('strong',r.username+' · '+state),el('div',r.available+' libres · '+r.reported+' ocupados · '+r.reserved+' reservas · Límite '+r.maxConnections),expiry);
+    if(i&&r.originName)card.append(el('small',r.originName));
+    if(r.shared)card.append(el('small','También en panel · contabilizada solo en manuales'));
+    list.append(card);
+   }
+  }
+  block.append(list);block.ontoggle=draw;root.append(block);draw();list.scrollTop=scroll[i]||0;
+ });
+ root.append(el('small','Rojo hasta 2 días o vencida · Amarillo hasta 7 días · Verde más de 7 días · Gris sin fecha'));
 }
