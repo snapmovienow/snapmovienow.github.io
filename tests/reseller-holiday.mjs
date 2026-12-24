@@ -37,14 +37,15 @@ if(!authed){
  assert.equal(await user.isEditable(),mode==='unified');
  assert.equal(await pass.isEditable(),true);
  const [sw,sh]=await hooks();assert.equal(sw,width);
- const hat=await page.evaluate(()=>{const logo=document.querySelector('.portal-mark').getBoundingClientRect(),d=document.querySelector('.portal-brand>div'),r=d.getBoundingClientRect(),s=getComputedStyle(d,'::before');return [Math.round(r.x-parseFloat(s.right)-parseFloat(s.width)),Math.round(r.y+parseFloat(s.top)),s.pointerEvents,s.backgroundImage.includes('image/webp'),logo.width]});
- assert.ok(hat[0]>=0&&hat[1]>=0&&hat[2]==='none'&&hat[3],JSON.stringify(hat));
+ await page.screenshot({path:"out/access-"+width+".png",fullPage:true});
+ const hat=await page.evaluate(()=>{const logo=document.querySelector('.portal-mark').getBoundingClientRect(),d=document.querySelector('.portal-brand>div'),r=d.getBoundingClientRect(),s=getComputedStyle(d,'::before');return [Math.round(r.right-parseFloat(s.right)-parseFloat(s.width)),Math.round(r.y+parseFloat(s.top)),s.pointerEvents,s.backgroundImage.includes('image/webp'),logo.width]});
+ console.log("Hat bounds",width,hat);assert.ok(hat[0]>=0&&hat[1]>=0&&hat[2]==='none'&&hat[3],JSON.stringify(hat));
  assert.deepEqual(await animations(),['nx-breeze','nx-flakes','nx-glow','nx-north']);
  const art=await page.evaluate(async()=>Promise.all(['sky','hat','nord','east','west','hill'].map(async key=>{const css=getComputedStyle(document.getElementById('portal-root')).getPropertyValue('--nx-'+key),img=new Image();img.src=css.slice(css.indexOf('data:'),css.lastIndexOf(')')).replace(/["']/g,'');await img.decode();return img.naturalWidth})));
  assert.ok(art.every(n=>n>100));
  const y=(await go.boundingBox()).y;
  console.log('Login',mode,width,height,'height',sh,'button',Math.round(y),'hat',hat[0],hat[1],art.join('/'));
- await page.screenshot({path:'out/login-'+width+'.png',fullPage:true});
+ 
  await page.emulateMedia({reducedMotion:'reduce'});assert.deepEqual(await animations(),[]);
  await page.emulateMedia({reducedMotion:'no-preference'});
  if(mode==='unified')await user.fill('demo');
