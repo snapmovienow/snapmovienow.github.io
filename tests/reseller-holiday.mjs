@@ -64,7 +64,7 @@ await page.locator('.sidebar nav button').first().click();
 assert.equal(await page.locator('.sidebar>.brand').count(),1);
 await page.emulateMedia({reducedMotion:'reduce'});assert.deepEqual(await animations(),[]);
 if(mode!=='owner'){
- if(await page.locator('.sidebar.open').count())await page.getByRole('button',{name:'Cerrar menú'}).click();
+ if(await page.locator('.sidebar.open').count())await page.getByRole('button',{name:'Cerrar menú'}).click({position:{x:width-15,y:139}});
  await page.getByRole('button',{name:'Cerrar sesión'}).click();
  await page.locator('.portal-form').waitFor();assert.equal(posted,2);
 }
