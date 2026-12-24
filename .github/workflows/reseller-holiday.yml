@@ -1,0 +1,23 @@
+name: Prueba de interfaz navideña
+on:
+  push:
+    branches: ['ui/navidad-resellers-2026']
+permissions:
+  contents: read
+jobs:
+  ui:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: node tests/reseller-holiday.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: navidad-pruebas
+          path: out/*.png
+          retention-days: 2
+          if-no-files-found: ignore
